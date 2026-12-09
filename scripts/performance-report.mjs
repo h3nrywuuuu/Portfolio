@@ -6,9 +6,14 @@ export async function staticGraph(root,entry='app.js'){
  const visited=new Map();async function visit(file){if(visited.has(file))return;const source=await readFile(path.join(root,file),'utf8');visited.set(file,source);const imports=[...source.matchAll(/(?:import|export)\s+(?:[^;'"\n]+?\s+from\s*)?['"](\.\/?[^'"]+)['"]/g)].map(m=>m[1]);for(const specifier of imports)await visit(path.normalize(path.join(path.dirname(file),specifier.split('?')[0])));}await visit(entry);return visited;
 }
 export async function performanceReport(root='dist'){
- const graph=await staticGraph(root),modules=[...graph].map(([file,source])=>({file,bytes:Buffer.byteLength(source),gzip:gzipSync(source).length}));
+ const graph=await staticGraph(root);
+ const index=await readFile(path.join(root,'index.html'),'utf8');
+ if(index.includes('./home-cover.js'))for(const [file,source] of await staticGraph(root,'home-cover.js'))graph.set(file,source);
+ const modules=[...graph].map(([file,source])=>({file,bytes:Buffer.byteLength(source),gzip:gzipSync(source).length}));
  const content=JSON.parse(await readFile(path.join(root,'content.json'),'utf8')),media=Object.entries(content.media||{}).map(([src,info])=>({src,...info}));
- const css=await readFile(path.join(root,'style.css'));const report={publicJS:{modules,bytes:modules.reduce((n,m)=>n+m.bytes,0),gzip:modules.reduce((n,m)=>n+m.gzip,0)},css:{bytes:css.length,gzip:gzipSync(css).length},content:{bytes:(await stat(path.join(root,'content.json'))).size},media,warnings:[]};
+ const styles=await Promise.all(['style.css',...(index.includes('./home-cover.css')?['home-cover.css']:[])].map(file=>readFile(path.join(root,file))));
+ const report={publicJS:{modules,bytes:modules.reduce((n,m)=>n+m.bytes,0),gzip:modules.reduce((n,m)=>n+m.gzip,0)},css:{bytes:styles.reduce((n,css)=>n+css.length,0),gzip:styles.reduce((n,css)=>n+gzipSync(css).length,0)},content:{bytes:(await stat(path.join(root,'content.json'))).size},media,warnings:[]};
+ if(index.includes('./home-cover.js')){const art=await readFile(path.join(root,'cover-art.js'));report.homeOnlyRenderer={bytes:art.length,gzip:gzipSync(art).length};}
  if(report.publicJS.bytes>64*1024)report.warnings.push('Public JavaScript exceeds the 64 KiB budget');if(report.content.bytes>32*1024)report.warnings.push('Content JSON exceeds the 32 KiB budget');
  for(const m of media){if(/\.(mp4|webm)$/i.test(m.src)&&m.bytes>8*1024*1024)report.warnings.push('Review video encoding: '+m.src);if(/\.(png|jpe?g|gif|webp)$/i.test(m.src)&&m.bytes>500*1024)report.warnings.push('Review image size: '+m.src);}
  return report;

@@ -1,0 +1,63 @@
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 100;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-35-Thin/AlibabaPuHuiTi-3-35-Thin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-45-Light/AlibabaPuHuiTi-3-45-Light.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-55-Regular/AlibabaPuHuiTi-3-55-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-65-Medium/AlibabaPuHuiTi-3-65-Medium.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-75-SemiBold/AlibabaPuHuiTi-3-75-SemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-85-Bold/AlibabaPuHuiTi-3-85-Bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-95-ExtraBold/AlibabaPuHuiTi-3-95-ExtraBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-105-Heavy/AlibabaPuHuiTi-3-105-Heavy.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  font-style: normal;
+  font-weight: 1000;
+  font-display: swap;
+  src: url('./AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-115-Black/AlibabaPuHuiTi-3-115-Black.woff2') format('woff2');
+}

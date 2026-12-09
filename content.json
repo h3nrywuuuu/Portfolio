@@ -1387,10 +1387,13 @@
   },
   "appearance": {
     "dark": {
-      "secondary": "#ffc88a"
+      "background": "#000000",
+      "primary": "#f99eb7",
+      "secondary": "#af9660"
     },
     "light": {
-      "secondary": "#db8624"
+      "primary": "#f99eb7",
+      "secondary": "#beb39d"
     }
   },
   "fonts": [],

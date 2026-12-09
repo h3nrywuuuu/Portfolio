@@ -1,5 +1,5 @@
 import {textRole} from './design-system.js';
-export const fonts={sans:'Inter, "Noto Sans SC", sans-serif',serif:'"Noto Serif SC", Georgia, serif',mono:'"Courier New", monospace',system:'system-ui, sans-serif'};
+export const fonts={sans:'"AlibabaPuHuiTi", sans-serif',smiley:'"Smiley Sans", sans-serif',serif:'"Noto Serif SC", Georgia, serif',mono:'"Courier New", monospace',system:'system-ui, sans-serif'};
 // Whole-text styling is paragraph styling, regardless of which editor applied it.
 export function coversParagraph(block,lang,from,to){const text=block.text?.[lang]||'';return text.trim().length>0&&from>=0&&to<=text.length&&to>from&&!text.slice(0,from).trim()&&!text.slice(to).trim();}
 export function normalizeParagraphStyles(block,preferred){

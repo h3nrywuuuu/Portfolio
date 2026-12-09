@@ -10,7 +10,7 @@ import path from 'node:path';
 import {validate} from '../model.js';
 const exec=promisify(execFile),root=process.cwd(),port=Number(process.env.PORT)||4173;
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.jpg':'image/jpeg','.mp4':'video/mp4','.webm':'video/webm'};
-const allowed=new Set(['index.html','style.css','app.js','model.js','enhancements.js','studio-v3.js','studio-controls.js','design-system.js','editor-v4.js','studio-menu.js','image-tools.js','site-content.js','home-gallery.js','layout-model.js','site-studio.js','studio-editor.js','typography-editor.js','design-editor.js','studio-entry.js','media.js','icons.js','palette-model.js','image-view.js','image-import.js','studio-ui.js','content.json','content-source.js']);
+const allowed=new Set(['index.html','style.css','home-cover.css','home-cover.js','cover-art.js','app.js','model.js','enhancements.js','studio-v3.js','studio-controls.js','design-system.js','editor-v4.js','studio-menu.js','image-tools.js','site-content.js','home-gallery.js','layout-model.js','site-studio.js','studio-editor.js','typography-editor.js','design-editor.js','studio-entry.js','media.js','icons.js','palette-model.js','image-view.js','image-import.js','studio-ui.js','content.json','content-source.js']);
 const serverRevision=createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex');
 let busy=false;
 async function atomic(file,value){await writeFile(file+'.tmp',value);await rename(file+'.tmp',file);}

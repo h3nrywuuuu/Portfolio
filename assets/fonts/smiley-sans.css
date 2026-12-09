@@ -1,0 +1,7 @@
+@font-face {
+  font-family: 'Smiley Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./smiley-sans-v2.0.1/SmileySans-Oblique.ttf.woff2') format('woff2');
+}

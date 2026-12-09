@@ -1,0 +1,25 @@
+/* Only the opening overlay owns scroll locking; it is fully removed after dismissal. */
+html[data-home-cover],html[data-home-cover] body{overflow:hidden;overscroll-behavior:none}
+html[data-home-cover]{--cover-bg:#fff;--cover-ink:#111}
+html[data-home-cover][data-theme=dark]{--cover-bg:var(--bg);--cover-ink:#eee}
+html[data-home-cover=loading] body:after{content:'';position:fixed;inset:0;background:var(--cover-bg);z-index:45}
+.home-cover{position:fixed;inset:0;z-index:45;isolation:isolate;overflow:hidden;background:var(--cover-bg);color:var(--cover-ink)}
+.home-cover-art{display:block;width:100%;height:100%;touch-action:pan-x pinch-zoom}
+html[data-home-cover] body .header,html[data-home-cover] body.home-page:not(.nav-scrolled) .header{color:var(--cover-ink);border-color:transparent;--nav-surface:transparent}
+html[data-home-cover=loading] .header,html[data-home-cover=entering] .header{opacity:0;visibility:hidden;pointer-events:none}
+html:is([data-home-cover=ready],[data-home-cover=fading]) .header{animation:cover-nav-in .7s cubic-bezier(.22,1,.36,1) both}
+.home-cover-down{position:absolute;left:50%;bottom:max(28px,env(safe-area-inset-bottom));display:grid;place-items:center;width:52px;height:60px;margin-left:-26px;padding:8px;border:0;border-radius:0;background:none;color:inherit;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .7s ease .18s,transform .7s cubic-bezier(.22,1,.36,1) .18s,visibility 0s .18s}
+html:is([data-home-cover=ready],[data-home-cover=fading]) .home-cover-down{opacity:.8;visibility:visible;transform:translateY(0)}
+.home-cover-down:hover,.home-cover-down:focus-visible{opacity:1;background:none}
+.home-cover-down .ui-arrow{display:block;width:28px;height:28px;transform:rotate(135deg);transition:transform .3s ease}
+.home-cover-down:hover .ui-arrow,.home-cover-down:focus-visible .ui-arrow{transform:translateY(4px) rotate(135deg)}
+html[data-home-cover] .skip:focus{z-index:60}
+@keyframes cover-nav-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+html[data-home-cover=fading] .home-cover{pointer-events:none}
+/* The incoming page is an opaque foreground above the fading cover and below the fixed nav. */
+html[data-home-cover=fading] #app > :is(main,footer){position:relative;z-index:46;background:var(--bg)}
+html[data-home-cover=fading] #app > main::before{
+ content:'';position:absolute;inset-block:0;left:50%;width:100%;min-width:100vw;
+ transform:translateX(-50%);z-index:-1;pointer-events:none;background:var(--bg);
+}
+@media(prefers-reduced-motion:reduce){.home-cover-down,.home-cover-down svg{transition:none!important}html[data-home-cover=ready] .header{animation:none}}
