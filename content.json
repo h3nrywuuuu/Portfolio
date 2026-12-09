@@ -810,8 +810,13 @@
               {
                 "from": 40,
                 "to": 50,
+                "style": {}
+              },
+              {
+                "from": 40,
+                "to": 50,
                 "style": {
-                  "color": "secondary"
+                  "color": "primary"
                 }
               }
             ],
@@ -826,9 +831,7 @@
               {
                 "from": 34,
                 "to": 38,
-                "style": {
-                  "color": "secondary"
-                }
+                "style": {}
               }
             ]
           }
@@ -847,7 +850,7 @@
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -890,7 +893,7 @@
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -959,7 +962,7 @@
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -1022,13 +1025,13 @@
           "row": 1,
           "align": "left",
           "text": {
-            "zh": "编大富翁的滚雪球效应",
+            "zh": "大富翁的滚雪球效应",
             "en": "Monopoly has a snowball problem"
           },
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -1139,7 +1142,7 @@
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -1182,7 +1185,7 @@
           "typography": {
             "font": "sans",
             "size": 20,
-            "color": "secondary",
+            "color": "text",
             "bold": true
           },
           "runs": {
@@ -1388,12 +1391,12 @@
   "appearance": {
     "dark": {
       "background": "#000000",
-      "primary": "#f99eb7",
-      "secondary": "#af9660"
+      "primary": "#ff94af",
+      "secondary": "#b19f77"
     },
     "light": {
-      "primary": "#f99eb7",
-      "secondary": "#beb39d"
+      "primary": "#ec839e",
+      "secondary": "#d2c7b2"
     }
   },
   "fonts": [],

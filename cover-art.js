@@ -2,7 +2,7 @@
 export function createPortfolioCover(canvas,{theme='dark',colors,onReady=()=>{},onError=()=>{}}={}){
 
 // 独立 Canvas 实现，无网络资源。参考图采用接近方形的纵向构图。
-const CONFIG={duration:1700,stagger:35,slices:190,twist:.14,baseRotation:.10,baseScale:1.06,textScale:.7,hoverRadius:140,hoverLift:30,hoverScale:.10,hoverResponse:12,hoverTiltX:.48,hoverTiltY:-.62};
+const CONFIG={duration:1700,stagger:35,slices:133,twist:.14,baseRotation:.10,baseScale:1.06,textScale:.7,hoverRadius:140,hoverLift:30,hoverScale:.10,hoverResponse:12,hoverTiltX:.48,hoverTiltY:-.62};
 // 唯一的公共基座：水平空间中的正方形，投影后为菱形。
 // 九个字母连接同一个底框；按投影后的轮廓方向选择落点，底端始终固定。
 function rotateBase(p){const u=(p.x-595)*CONFIG.baseScale,v=(p.y-800)*520/350*CONFIG.baseScale,c=Math.cos(CONFIG.baseRotation),s=Math.sin(CONFIG.baseRotation);return {x:595+u*c-v*s,y:800+(u*s+v*c)*350/520};}
@@ -120,7 +120,23 @@ for(const l of letters){
  }
  l.points=mappedPoints;l.contours=mappedContours;
 }
-function resize(){w=canvas.clientWidth||innerWidth;h=canvas.clientHeight||innerHeight;dpr=Math.min(devicePixelRatio||1,1.75);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);scale=Math.min(w/1190,h/1080);ox=(w-1190*scale)/2;oy=(h-1080*scale)/2;wake();}
+function resize(){
+ w=canvas.clientWidth||innerWidth;
+ h=canvas.clientHeight||innerHeight;
+ dpr=Math.min(devicePixelRatio||1,1.75);
+ canvas.width=Math.round(w*dpr);
+ canvas.height=Math.round(h*dpr);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ const fit=Math.min(w/1190,h/1080);
+ const portrait=w<h;
+ const touchLandscape=!portrait&&w<=1366&&matchMedia('(pointer: coarse)').matches;
+ // Zoom around the letters, letting the outer threads run off the sides.
+ // A height cap leaves room for the navigation and the down arrow on short screens.
+ scale=portrait?Math.min(fit*1.95,h/940)*.8:touchLandscape?Math.min(fit*1.2,h/940)*.8:fit;
+ ox=w/2-595*scale;
+ oy=(h-1080*fit)/2+450*(fit-scale);
+ wake();
+}
 // 五次 S 曲线：起止速度及加速度为零，中段加速，末段柔和停稳。
 const ease=t=>t*t*t*(t*(t*6-15)+10);
 // Rz · Ry · Rx 的正交投影：鼠标绕 X/Y 轴倾转，字面与轮廓共用矩阵。
@@ -132,8 +148,8 @@ const sliceData=Array.from({length:CONFIG.slices},(_,i)=>{
 function hex(value,fallback){return /^#[0-9a-f]{6}$/i.test(value)?value:fallback;}
 function rgb(value){return value.slice(1).match(/../g).map(channel=>parseInt(channel,16));}
 function applyColors(palette={}){
- const primary=rgb(hex(palette.primary,'#f99eb7'));
- const secondary=rgb(hex(palette.secondary,light?'#dbd7d0':'#af9660'));
+ const primary=rgb(hex(palette.primary,light?'#d57481':'#ff949f'));
+ const secondary=rgb(hex(palette.secondary,light?'#ad986f':'#b19f77'));
  background=light?'#fff':hex(palette.background,'#000');
  strokes=sliceData.map(({mix,fade})=>{
   const color=primary.map((channel,index)=>Math.round(channel+(secondary[index]-channel)*mix));
