@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {publishedSnapshot} from '../content-source.js';
+import {contentRevision,publishedSnapshot} from '../content-source.js';
 import {isDeepStrictEqual} from 'node:util';
 import {uploadVideo} from './media-upload.mjs';
 import http from 'node:http';
@@ -14,11 +14,39 @@ const allowed=new Set(['index.html','style.css','home-cover.css','home-cover.js'
 const serverRevision=createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex');
 let busy=false;
 async function atomic(file,value){await writeFile(file+'.tmp',value);await rename(file+'.tmp',file);}
-async function save(data){validate(data);try{await copyFile('.portfolio-workspace.json','.portfolio-workspace.backup.json')}catch{}await atomic('.portfolio-workspace.json',JSON.stringify(data,null,2));await atomic('content.json',JSON.stringify({...data,items:data.items.filter(i=>i.status==='published')},null,2));}
+async function readContent(){
+ const content=await readFile('content.json');
+ try{
+  const workspace=await readFile('.portfolio-workspace.json');
+  if(isDeepStrictEqual(publishedSnapshot(JSON.parse(workspace)),JSON.parse(content)))return workspace;
+ }catch{}
+ return content;
+}
+async function save(data){try{await copyFile('.portfolio-workspace.json','.portfolio-workspace.backup.json')}catch{}await atomic('.portfolio-workspace.json',JSON.stringify(data,null,2));await atomic('content.json',JSON.stringify(publishedSnapshot(data),null,2));}
 async function publish(){const run=args=>exec('git',args,{cwd:root,timeout:120000,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never'}});const {stdout:remote}=await run(['remote','get-url','origin']);if(remote.trim()!=='https://github.com/h3nrywuuuu/Portfolio.git')throw Error('Unexpected repository remote');await exec(process.execPath,['--test','tests/model.test.mjs'],{cwd:root});await exec(process.execPath,['scripts/build.mjs'],{cwd:root});const tracked=['index.html','style.css','app.js','model.js','enhancements.js','studio-v3.js','studio-controls.js','design-system.js','editor-v4.js','studio-menu.js','image-tools.js','site-content.js','home-gallery.js','layout-model.js','site-studio.js','studio-editor.js','typography-editor.js','design-editor.js','studio-entry.js','media.js','icons.js','palette-model.js','image-view.js','image-import.js','studio-ui.js','content.json','content-source.js','assets','scripts','tests','package.json','README.md','.gitignore','.github/workflows/pages.yml'];await run(['add','--',...tracked]);try{await run(['diff','--cached','--quiet']);}catch{await run(['commit','-m','Update portfolio website and content']);}await run(['push','-u','origin','HEAD:main']);}
 http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');const send=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))};try{if(!['127.0.0.1:'+port,'localhost:'+port].includes(req.headers.host))return send(403,{error:'Invalid host'});const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
  if(pathname==='/api/status'&&req.method==='GET')return send(200,{app:'H3nRy_Studio',root,serverRevision});
  if(pathname==='/api/media'){if(req.method!=='POST'||req.headers['x-portfolio-request']!=='studio'||!['http://127.0.0.1:'+port,'http://localhost:'+port].includes(req.headers.origin)||req.headers['content-type']!=='application/octet-stream')return send(403,{error:'Use the local studio'});if(busy)return send(409,{error:'Another operation is running'});busy=true;try{send(200,{src:await uploadVideo(req,root)});}catch(e){send(400,{error:e.message});}finally{busy=false;}return;}
- if(pathname.startsWith('/api/')){if(req.method!=='POST'||req.headers['x-portfolio-request']!=='studio'||!['http://127.0.0.1:'+port,'http://localhost:'+port].includes(req.headers.origin)||!req.headers['content-type']?.startsWith('application/json'))return send(403,{error:'Use the local studio to save or publish'});if(!['/api/save','/api/publish'].includes(pathname))return send(404,{error:'Unknown endpoint'});if(busy)return send(409,{error:'Another save or publication is running'});busy=true;try{let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>30*1024*1024)throw Error('Content exceeds 30 MB');chunks.push(chunk)}const data=validate(JSON.parse(Buffer.concat(chunks).toString()));await save(data);if(pathname==='/api/publish')await publish();send(200,{ok:true});}catch(e){send(400,{error:e.message.replace(/https:\/\/[^\s@]+@/g,'https://[redacted]@')});}finally{busy=false;}return;}
- if(req.method!=='GET'&&req.method!=='HEAD')return send(405,{error:'Method not allowed'});const relative=pathname==='/'?'index.html':pathname.slice(1);if(!allowed.has(relative)&&!/^assets\/[a-zA-Z0-9_./-]+$/.test(relative))return send(404,{error:'Not found'});const file=path.resolve(root,relative);if(!file.startsWith(root+path.sep)||relative.split('/').includes('..'))return send(403,{error:'Forbidden'});res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');let body;if(relative==='content.json'){body=await readFile(file);try{const workspace=await readFile('.portfolio-workspace.json');if(isDeepStrictEqual(publishedSnapshot(JSON.parse(workspace)),JSON.parse(body)))body=workspace}catch{}}else body=await readFile(file);if(relative.endsWith('.mp4')||relative.endsWith('.webm')){res.setHeader('Accept-Ranges','bytes');if(req.headers.range){const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range);if(!m||Number(m[1])>=body.length){res.writeHead(416,{'Content-Range':'bytes */'+body.length});return res.end();}const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),body.length-1):body.length-1;if(end<start){res.writeHead(416);return res.end();}res.writeHead(206,{'Content-Range':`bytes ${start}-${end}/${body.length}`,'Content-Length':end-start+1});return res.end(req.method==='HEAD'?undefined:body.subarray(start,end+1));}}res.setHeader('Content-Length',body.length);res.end(req.method==='HEAD'?undefined:body);
+ if(pathname.startsWith('/api/')){
+  if(req.method!=='POST'||req.headers['x-portfolio-request']!=='studio'||!['http://127.0.0.1:'+port,'http://localhost:'+port].includes(req.headers.origin)||!req.headers['content-type']?.startsWith('application/json'))return send(403,{error:'Use the local studio to save or publish'});
+  if(!['/api/save','/api/publish'].includes(pathname))return send(404,{error:'Unknown endpoint'});
+  if(busy)return send(409,{error:'Another save or publication is running'});
+  busy=true;
+  let savedRevision;
+  try{
+   let size=0;const chunks=[];
+   for await(const chunk of req){size+=chunk.length;if(size>30*1024*1024)throw Error('Content exceeds 30 MB');chunks.push(chunk);}
+   const data=validate(JSON.parse(Buffer.concat(chunks)));
+   const revision=await contentRevision(data);
+   const current=await contentRevision(JSON.parse(await readContent()));
+   if(req.headers['if-match']&&req.headers['if-match']!==`"${current}"`&&revision!==current)return send(412,{error:'Local content changed since the studio was opened'});
+   if(!req.headers['if-match']||revision!==current)await save(data);
+   savedRevision=revision;
+   if(pathname==='/api/publish')await publish();
+   send(200,{ok:true,revision:savedRevision});
+  }catch(e){send(400,{error:e.message.replace(/https:\/\/[^\s@]+@/g,'https://[redacted]@'),revision:savedRevision});}
+  finally{busy=false;}
+  return;
+ }
+ if(req.method!=='GET'&&req.method!=='HEAD')return send(405,{error:'Method not allowed'});const relative=pathname==='/'?'index.html':pathname.slice(1);if(!allowed.has(relative)&&!/^assets\/[a-zA-Z0-9_./-]+$/.test(relative))return send(404,{error:'Not found'});const file=path.resolve(root,relative);if(!file.startsWith(root+path.sep)||relative.split('/').includes('..'))return send(403,{error:'Forbidden'});res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');const body=relative==='content.json'?await readContent():await readFile(file);if(relative.endsWith('.mp4')||relative.endsWith('.webm')){res.setHeader('Accept-Ranges','bytes');if(req.headers.range){const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range);if(!m||Number(m[1])>=body.length){res.writeHead(416,{'Content-Range':'bytes */'+body.length});return res.end();}const start=Number(m[1]),end=m[2]?Math.min(Number(m[2]),body.length-1):body.length-1;if(end<start){res.writeHead(416);return res.end();}res.writeHead(206,{'Content-Range':`bytes ${start}-${end}/${body.length}`,'Content-Length':end-start+1});return res.end(req.method==='HEAD'?undefined:body.subarray(start,end+1));}}res.setHeader('Content-Length',body.length);res.end(req.method==='HEAD'?undefined:body);
  }catch{send(404,{error:'Not found'})}}).listen(port,'127.0.0.1',()=>console.log(`Local: http://127.0.0.1:${port}`));

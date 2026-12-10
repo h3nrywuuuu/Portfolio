@@ -8,7 +8,26 @@ import {colorToken,normalizePalette} from '../studio-controls.js';
 import {normalizeTextSizes,textRole,detailHero} from '../design-system.js';
 import {sidebarWidth} from '../studio-ui.js';
 import {selectedStudioContainer,selectStudioContainer} from '../studio-ui.js';
-import {createContainer,insertionContainer,containerOrder,moveContainer,deleteContainer,duplicateContainer} from '../layout-model.js';
+import {createContainer,insertionContainer,containerOrder,moveContainer,deleteContainer,duplicateContainer,moveBlockTo} from '../layout-model.js';
+
+test('block insertion previews all positions, including between containers, without mutating the entry',()=>{
+ const make=(name,container)=>({type:'text',text:{en:name},container,span:1,start:1,row:1});
+ const item={blocks:[...Array.from('ABCD',name=>make(name,'row')),make('E','other')],layouts:{row:{columns:2,rows:2},other:{columns:1,rows:1},empty:{columns:1,rows:1}}};
+ const original=structuredClone(item);
+ const names=result=>result.blocks.map(block=>block.text.en).join('');
+ assert.equal(names(moveBlockTo(item,3,{container:'row',before:0})),'DABCE');
+ assert.equal(names(moveBlockTo(item,3,{container:'row',before:2})),'ABDCE');
+ assert.equal(names(moveBlockTo(item,0,{container:'row'})),'BCDAE');
+ assert.equal(moveBlockTo(item,0,{container:'row',before:1}),null);
+ assert.equal(moveBlockTo(item,3,{container:'row'}),null);
+ const cross=moveBlockTo(item,0,{container:'other'});
+ assert.equal(names(cross),'BCDEA');
+ assert.equal(cross.blocks[cross.index].container,'other');
+ assert.equal(cross.layouts.other.rows,2);
+ assert.equal(names(moveBlockTo(item,3,{container:'other',before:4})),'ABCDE');
+ assert.equal(moveBlockTo(item,0,{container:'empty'}).blocks.at(-1).container,'empty');
+ assert.deepEqual(item,original);
+});
 
 test('shared paragraph styles clear conflicting overrides in both languages',()=>{const block={text:{zh:'中文',en:'Text'},typography:{font:'sans',size:20,bold:false,color:'text'},runs:{zh:[{from:0,to:2,style:{size:48,bold:false,color:'secondary',font:'serif'}}],en:[{from:0,to:4,style:{size:32,bold:true,color:'muted'}}]}};applyParagraphStyle(block,{size:13,bold:true,color:'primary'});for(const language of ['zh','en']){const html=richText(block,language);assert.match(html,/--type-caption/);assert.match(html,/font-weight:800/);assert.match(html,/color:var\(--red\)/);}assert.equal(block.typography.font,'serif');assert.equal(block.runs.zh.length,0);assert.equal(block.runs.en.length,0);assert.deepEqual(block.text,{zh:'中文',en:'Text'});});
 test('sidebar width stays within practical bounds',()=>{assert.equal(sidebarWidth(900),480);assert.equal(sidebarWidth(120),180);assert.equal(sidebarWidth(330,300),300);});

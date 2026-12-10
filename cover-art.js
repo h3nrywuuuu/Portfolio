@@ -3,6 +3,7 @@ export function createPortfolioCover(canvas,{theme='dark',colors,onReady=()=>{},
 
 // 独立 Canvas 实现，无网络资源。参考图采用接近方形的纵向构图。
 const CONFIG={duration:1700,stagger:35,slices:133,twist:.14,baseRotation:.10,baseScale:1.06,textScale:.7,hoverRadius:140,hoverLift:30,hoverScale:.10,hoverResponse:12,hoverTiltX:.48,hoverTiltY:-.62};
+const RIPPLE={travel:1200*8/9,response:1200*5/9,lift:27.3,scale:.091,tiltX:.117,tiltY:-.1495,edgeForce:.35};
 // 唯一的公共基座：水平空间中的正方形，投影后为菱形。
 // 九个字母连接同一个底框；按投影后的轮廓方向选择落点，底端始终固定。
 function rotateBase(p){const u=(p.x-595)*CONFIG.baseScale,v=(p.y-800)*520/350*CONFIG.baseScale,c=Math.cos(CONFIG.baseRotation),s=Math.sin(CONFIG.baseRotation);return {x:595+u*c-v*s,y:800+(u*s+v*c)*350/520};}
@@ -23,6 +24,7 @@ const layouts=[
 ];
 let w=0,h=0,scale=1,ox=0,oy=0,start=performance.now(),raf=0,dpr=1,lastDraw=0,needsMotion=true;
 const pointer={x:-9999,y:-9999};
+let ripples=[];
 // 从真实字形的内外轮廓采样，O 的内圈和 P/R 的字腔也会产生丝线。
 const glyphCache=new Map();
 function glyph(char){
@@ -140,10 +142,10 @@ function resize(){
 // 五次 S 曲线：起止速度及加速度为零，中段加速，末段柔和停稳。
 const ease=t=>t*t*t*(t*(t*6-15)+10);
 // Rz · Ry · Rx 的正交投影：鼠标绕 X/Y 轴倾转，字面与轮廓共用矩阵。
-function matrix(l,twist=0){const z=l.z+twist,c=Math.cos(z),s=Math.sin(z),rx=l.rx+(l.tiltX||0),ry=l.ry+(l.tiltY||0),cx=Math.cos(rx),sx=Math.sin(rx),cy=Math.cos(ry),sy=Math.sin(ry),k=l.size/150*(1+CONFIG.hoverScale*(l.hover||0));return [c*cy*k,s*cy*k,(c*sy*sx-s*cx)*k,(s*sy*sx+c*cx)*k];}
+function matrix(l,ripple=0){const c=Math.cos(l.z),s=Math.sin(l.z),rx=l.rx+l.tiltX+RIPPLE.tiltX*ripple,ry=l.ry+l.tiltY+RIPPLE.tiltY*ripple,cx=Math.cos(rx),sx=Math.sin(rx),cy=Math.cos(ry),sy=Math.sin(ry),k=l.size/150*(1+CONFIG.hoverScale*l.hover+RIPPLE.scale*ripple);return [c*cy*k,s*cy*k,(c*sy*sx-s*cx)*k,(s*sy*sx+c*cx)*k];}
 const sliceData=Array.from({length:CONFIG.slices},(_,i)=>{
  const t=i/CONFIG.slices,blend=Math.pow(t,1.36),a=CONFIG.twist*Math.sin(Math.PI*t);
- return {t,blend,c:Math.cos(a),s:Math.sin(a),mix:ease(Math.max(0,Math.min(1,(t-.15)/.72))),fade:Math.pow(1-t,.95)};
+ return {t,blend,motion:1-blend,c:Math.cos(a),s:Math.sin(a),mix:ease(Math.max(0,Math.min(1,(t-.15)/.72))),fade:Math.pow(1-t,.95)};
 });
 function hex(value,fallback){return /^#[0-9a-f]{6}$/i.test(value)?value:fallback;}
 function rgb(value){return value.slice(1).match(/../g).map(channel=>parseInt(channel,16));}
@@ -170,12 +172,30 @@ function pathsFor(l,m){
  });l.pathMatrix=m.slice();return l.paths;
 }
 function point(p,m){return {x:p.x*m[0]+p.y*m[2],y:p.x*m[1]+p.y*m[3]};}
+function rippleAt(index,playhead){
+ let force=0;
+ for(const {began,distances} of ripples){
+  const distance=distances[index];
+  const delay=distance*RIPPLE.travel;
+  const phase=(playhead-began-delay)/RIPPLE.response;
+  if(phase<=0||phase>=1)continue;
+  // Lift gently, settle through neutral, then finish with a small rebound.
+  const peak=.32,settle=.69;
+  const motion=phase<peak?.43*ease(phase/peak)
+   :phase<settle?.43*(1-ease((phase-peak)/(settle-peak)))
+   :-.055*Math.sin(Math.PI*(phase-settle)/(1-settle))**2;
+  const strength=1-(1-RIPPLE.edgeForce)*distance;
+  force+=motion*strength;
+ }
+ return Math.max(-1,Math.min(1,force));
+}
 function draw(now){
  const dt=Math.min(2,Math.max(.25,(now-lastDraw)/(1000/60)||1));lastDraw=now;
  const playhead=Math.max(0,now-start);
  const openingProgress=reduced.matches?1:Math.min(1,playhead/openingDuration);
  const opacity=ease(openingProgress);
- needsMotion=openingProgress<1;
+ if(ripples.length)ripples=ripples.filter(({began})=>playhead-began<RIPPLE.travel+RIPPLE.response);
+ needsMotion=openingProgress<1||ripples.length>0;
  ctx.fillStyle=background;ctx.fillRect(0,0,w,h);
  if(opacity===0)return;
  ctx.save();ctx.translate(ox,oy);ctx.scale(scale,scale);
@@ -195,16 +215,29 @@ function draw(now){
   else{l.hover=influence;l.hoverVelocity=0;}
   // 同一进度统一控制上移、缩放和倾转，字面与等高线一起运动。
   l.tiltX=CONFIG.hoverTiltX*l.hover;l.tiltY=CONFIG.hoverTiltY*l.hover;
-  return {l,x:l.x,y:l.y+rise-CONFIG.hoverLift*l.hover,m:matrix(l),progress};
+  const ripple=rippleAt(l.i,playhead);
+  const base=matrix(l),m=ripple?matrix(l,ripple):base;
+  return {l,x:l.x,y:l.y+rise-CONFIG.hoverLift*l.hover-RIPPLE.lift*ripple,base,m,ripple,progress};
  });
  // 只绘制同一高度参数上的闭合截面，逐层由字形变成公共方框。
  for(const pose of poses){
   const entrance=ease(Math.min(1,startTravel+pose.progress*2));
-  const paths=pathsFor(pose.l,pose.m);
+  const paths=pathsFor(pose.l,pose.base);
+  const [a,b,c,d]=pose.base,[e,f,g,h]=pose.m;
+  const det=a*d-b*c;
+  // Blend the relative glyph transform into each cached section around its center.
+  // The face gets the full transform and the shared square stays fixed.
+  const ax=(e*d-g*b)/det-1,ay=(f*d-h*b)/det,bx=(g*a-e*c)/det,by=(h*a-f*c)/det-1;
+  const pixelScale=dpr*scale;
   ctx.globalAlpha=opacity*entrance;ctx.lineWidth=.46;ctx.lineJoin='round';
   for(let step=CONFIG.slices-1;step>=1;step--){
-   const s=sliceData[step],dx=(pose.x-pose.l.x)*(1-s.blend),dy=(pose.y-pose.l.y)*(1-s.t);
-   ctx.setTransform(dpr*scale,0,0,dpr*scale,dpr*(ox+dx*scale),dpr*(oy+dy*scale));
+   const s=sliceData[step],dx=(pose.x-pose.l.x)*s.motion,dy=(pose.y-pose.l.y)*(1-s.t);
+   if(pose.ripple){
+    const cx=pose.l.x*s.motion+595*s.blend,cy=pose.l.y*(1-s.t)+800*s.t;
+    const xx=ax*s.motion,xy=ay*s.motion,yx=bx*s.motion,yy=by*s.motion;
+    ctx.setTransform(pixelScale*(1+xx),pixelScale*xy,pixelScale*yx,pixelScale*(1+yy),
+     dpr*ox+pixelScale*(dx-xx*cx-yx*cy),dpr*oy+pixelScale*(dy-xy*cx-yy*cy));
+   }else ctx.setTransform(pixelScale,0,0,pixelScale,dpr*(ox+dx*scale),dpr*(oy+dy*scale));
    ctx.strokeStyle=strokes[step];ctx.stroke(paths[step]);
   }
  }
@@ -226,15 +259,24 @@ function animate(now){
 const listen=(target,type,fn,options={})=>target.addEventListener(type,fn,{...options,signal:events.signal});
 listen(canvas,'pointermove',e=>{if(e.pointerType==='touch')return;const rect=canvas.getBoundingClientRect();pointer.x=(e.clientX-rect.left-ox)/scale;pointer.y=(e.clientY-rect.top-oy)/scale;wake();},{passive:true});
 listen(canvas,'pointerleave',()=>{pointer.x=pointer.y=-9999;wake();});
+listen(canvas,'click',e=>{
+ if(!ready||reduced.matches)return;
+ const rect=canvas.getBoundingClientRect();
+ const x=(e.clientX-rect.left-ox)/scale,y=(e.clientY-rect.top-oy)/scale;
+ const distances=letters.map(l=>Math.hypot(x-l.x,y-l.y));
+ const farthest=Math.max(...distances,1);
+ ripples.push({began:performance.now()-start,distances:distances.map(distance=>distance/farthest)});
+ wake();
+});
 listen(document,'visibilitychange',()=>{
  cancelAnimationFrame(raf);raf=0;
  if(document.hidden){hiddenAt=performance.now();}
  else{const now=performance.now();if(hiddenAt!==null)start+=now-hiddenAt;hiddenAt=null;lastDraw=now;wake();}
 });
-listen(reduced,'change',()=>{pointer.x=pointer.y=-9999;wake();});
+listen(reduced,'change',()=>{pointer.x=pointer.y=-9999;if(reduced.matches)ripples=[];wake();});
 listen(window,'resize',resize,{passive:true});
 function destroy(){if(disposed)return;disposed=true;events.abort();cancelAnimationFrame(raf);raf=0;for(const l of letters)l.paths=null;glyphCache.clear();canvas.width=canvas.height=1;}
-function freeze(){events.abort();cancelAnimationFrame(raf);raf=0;}
+function freeze(){events.abort();cancelAnimationFrame(raf);raf=0;ripples=[];}
 start=performance.now();lastDraw=start;resize();
 return {
  setTheme(value,palette){if(events.signal.aborted)return;light=value==='light';applyColors(palette);wake();},

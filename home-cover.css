@@ -1,4 +1,5 @@
-/* Only the opening overlay owns scroll locking; it is fully removed after dismissal. */
+/* Scroll locking is scoped to the mounted cover and its transitions. */
+html:has(body.home-page){overscroll-behavior-y:none}
 html[data-home-cover],html[data-home-cover] body{overflow:hidden;overscroll-behavior:none}
 html[data-home-cover]{--cover-bg:#fff;--cover-ink:#111}
 html[data-home-cover][data-theme=dark]{--cover-bg:var(--bg);--cover-ink:#eee}
@@ -15,10 +16,10 @@ html:is([data-home-cover=ready],[data-home-cover=fading]) .home-cover-down{opaci
 .home-cover-down:hover .ui-arrow,.home-cover-down:focus-visible .ui-arrow{transform:translateY(4px) rotate(135deg)}
 html[data-home-cover] .skip:focus{z-index:60}
 @keyframes cover-nav-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
-html[data-home-cover=fading] .home-cover{pointer-events:none}
-/* The incoming page is an opaque foreground above the fading cover and below the fixed nav. */
-html[data-home-cover=fading] #app > :is(main,footer){position:relative;z-index:46;background:var(--bg)}
-html[data-home-cover=fading] #app > main::before{
+html:is([data-home-cover=fading],[data-home-cover=returning]) .home-cover{pointer-events:none}
+/* Keep the homepage above the cover in both directions. */
+html:is([data-home-cover=fading],[data-home-cover=returning]) #app > :is(main,footer){position:relative;z-index:46;background:var(--bg)}
+html:is([data-home-cover=fading],[data-home-cover=returning]) #app > main::before{
  content:'';position:absolute;inset-block:0;left:50%;width:100%;min-width:100vw;
  transform:translateX(-50%);z-index:-1;pointer-events:none;background:var(--bg);
 }

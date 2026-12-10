@@ -5,22 +5,49 @@ import {readFile} from 'node:fs/promises';
 
 const source=await readFile(new URL('../cover-art.js',import.meta.url),'utf8');
 function renderer({reduced=false}={}){
- let now=0,id=0,ready=0,draws=0,lastY=0;const frames=new Map(),errors=[],glyphAlpha=[],lineAlpha=[];
+ let now=0,id=0,ready=0,draws=0,paths=0,lastY=0,lastMatrix;const frames=new Map(),errors=[],glyphAlpha=[],lineAlpha=[],poses=[];
  const pixels=new Uint8ClampedArray(200*210*4);
  for(let y=52;y<162;y++)for(let x=45;x<155;x++)pixels[(y*200+x)*4+3]=255;
- const context=new Proxy({getImageData:()=>({data:pixels}),stroke(){draws++;if(now>0)lineAlpha.push(this.globalAlpha);},drawImage(){if(now>0)glyphAlpha.push(this.globalAlpha);},translate(x,y){lastY=y;}},{get:(target,key)=>key in target?target[key]:()=>{}});
+ const context=new Proxy({getImageData:()=>({data:pixels}),stroke(){draws++;if(now>0)lineAlpha.push(this.globalAlpha);},drawImage(){if(now>0){glyphAlpha.push(this.globalAlpha);poses.push({y:lastY,matrix:lastMatrix});}},translate(x,y){lastY=y;},transform(...matrix){lastMatrix=matrix;}},{get:(target,key)=>key in target?target[key]:()=>{}});
  class Canvas extends EventTarget{constructor(){super();this.clientWidth=1190;this.clientHeight=1080;this.width=200;this.height=210;}getContext(){return context;}getBoundingClientRect(){return {left:0,top:0};}}
  const canvas=new Canvas(),doc=new EventTarget(),win=new EventTarget(),media=new EventTarget();media.matches=reduced;doc.hidden=false;doc.createElement=()=>new Canvas();
- const sandbox={document:doc,window:win,innerWidth:1190,innerHeight:1080,devicePixelRatio:1,AbortController,Path2D:class{moveTo(){}lineTo(){}closePath(){}},matchMedia:()=>media,performance:{now:()=>now},requestAnimationFrame:fn=>{frames.set(++id,fn);return id;},cancelAnimationFrame:id=>frames.delete(id)};
+ const sandbox={document:doc,window:win,innerWidth:1190,innerHeight:1080,devicePixelRatio:1,AbortController,Path2D:class{constructor(){paths++;}moveTo(){}lineTo(){}closePath(){}},matchMedia:()=>media,performance:{now:()=>now},requestAnimationFrame:fn=>{frames.set(++id,fn);return id;},cancelAnimationFrame:id=>frames.delete(id)};
  vm.createContext(sandbox);const create=vm.runInContext(source.replace('export function','function')+';createPortfolioCover',sandbox);
  const art=create(canvas,{onReady:()=>ready++,onError:error=>errors.push(error)});
- return {art,canvas,doc,win,media,frames,errors,glyphAlpha,lineAlpha,get ready(){return ready;},get draws(){return draws;},get lastY(){return lastY;},tick(ms=1000/60){now+=ms;const callbacks=[...frames.values()];frames.clear();for(const callback of callbacks)callback(now);},hidden(value){doc.hidden=value;doc.dispatchEvent(new Event('visibilitychange'));}};
+ return {art,canvas,doc,win,media,frames,errors,glyphAlpha,lineAlpha,poses,get ready(){return ready;},get draws(){return draws;},get paths(){return paths;},get lastY(){return lastY;},tick(ms=1000/60){now+=ms;const callbacks=[...frames.values()];frames.clear();for(const callback of callbacks)callback(now);},click(x,y){canvas.dispatchEvent(Object.assign(new Event('click'),{clientX:x,clientY:y}));},hidden(value){doc.hidden=value;doc.dispatchEvent(new Event('visibilitychange'));}};
 }
 
 test('renderer signals completion only after all letters rise, then sleeps without idle redraw',()=>{
  const f=renderer();try{f.tick(1);const initialY=f.lastY;f.tick(1199);assert.equal(f.ready,0);f.tick(200);f.tick();assert.equal(f.ready,1);assert.equal(f.frames.size,0);assert.ok(Math.abs(initialY-f.lastY-1030*.7)<1e-8);assert.deepEqual(f.errors,[]);
  const draws=f.draws;f.tick();assert.equal(f.draws,draws);
  f.art.setTheme('light');f.tick();assert.ok(f.draws>draws);assert.equal(f.ready,1);
+ }finally{f.art.destroy();}
+});
+
+test('slower propagation preserves the same response timing at near and far letters',()=>{
+ const f=renderer();try{
+  f.tick(1400);const resting=f.poses.slice(-9),cachedPaths=f.paths;
+  f.click(595+(583-587)*.7,450+(117-355.5)*.7);
+  f.tick(1200*5/9/4);const early=f.poses.slice(-9);
+  assert.ok(early[2].y<resting[2].y);
+  assert.notDeepEqual(early[2].matrix,resting[2].matrix);
+  assert.deepEqual(early[6],resting[6]);
+  f.tick(300);assert.ok(f.poses.at(-7).y>resting[2].y);
+  f.tick(1200*4/9-300);
+  assert.deepEqual(f.poses.at(-3),resting[6]);
+  const farArrival=1200*8/9;
+  const response=1200*5/9,farQuarter=farArrival+response/4;
+  f.tick(farQuarter-700);
+  const nearLift=resting[2].y-early[2].y,farLift=resting[6].y-f.poses.at(-3).y;
+  assert.ok(Math.abs(farLift/nearLift-.35)<1e-8);
+  f.tick(response/2);
+  const rebound=f.poses.at(-3).y-resting[6].y;
+  assert.ok(rebound>0&&rebound<farLift*.2);
+  f.tick(response/4-1);assert.equal(f.frames.size,1);
+  f.tick(1.001);assert.deepEqual(f.poses.slice(-9),resting);assert.equal(f.frames.size,0);
+  assert.ok(cachedPaths>0);assert.equal(f.paths,cachedPaths);
+  f.art.freeze();f.click(592,283);assert.equal(f.frames.size,0);
+  assert.deepEqual(f.errors,[]);
  }finally{f.art.destroy();}
 });
 
