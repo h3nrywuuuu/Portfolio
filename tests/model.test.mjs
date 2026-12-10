@@ -5,7 +5,7 @@ import {validate,visibleItems,validURL} from '../model.js';
 import {migrate,richText,updateText,applyParagraphStyle,normalizeParagraphStyles} from '../enhancements.js';
 import {setupV3,showcased,nextWork,renderBlocks} from '../studio-v3.js';
 import {colorToken,normalizePalette} from '../studio-controls.js';
-import {normalizeTextSizes,textRole,detailHero} from '../design-system.js';
+import {normalizeTextSizes,textRole,detailHero,setCoverTextSize,updateCoverText} from '../design-system.js';
 import {sidebarWidth} from '../studio-ui.js';
 import {selectedStudioContainer,selectStudioContainer} from '../studio-ui.js';
 import {createContainer,insertionContainer,containerOrder,moveContainer,deleteContainer,duplicateContainer,moveBlockTo} from '../layout-model.js';
@@ -57,6 +57,33 @@ test('table and links validate and escape content',()=>{const d=migrate(structur
 test('text palette uses adaptive theme variables and migrates legacy colors',()=>{assert.equal(colorToken('#d7452d'),'primary');assert.equal(colorToken('#123456'),'text');const d=migrate(structuredClone(source));d.items[0].blocks[0].typography.color='#123456';normalizePalette(d);assert.equal(d.items[0].blocks[0].typography.color,'text');assert.doesNotThrow(()=>validate(d));assert.match(richText(d.items[0].blocks[0],'zh'),/color:var\(--ink\)/);d.items[0].blocks[0].typography.color='secondary';assert.match(richText(d.items[0].blocks[0],'zh'),/color:var\(--blue\)/);});
 test('neutral text and legacy sizes map to four responsive roles',()=>{const d=migrate(structuredClone(source));d.items[0].blocks[0].typography={size:45,color:'muted'};normalizePalette(d);normalizeTextSizes(d);assert.equal(d.items[0].blocks[0].typography.size,48);assert.equal(textRole(26),'heading');assert.equal(textRole(13),'caption');assert.match(richText(d.items[0].blocks[0],'zh'),/var\(--muted\)/);assert.match(richText(d.items[0].blocks[0],'zh'),/var\(--type-display\)/);assert.doesNotThrow(()=>validate(d));});
 test('hero uses the same cover and bilingual overlay content in preview and public pages',()=>{const i=source.items[0];assert.match(detailHero(i,'en'),/Between worlds/);assert.match(detailHero(i,'zh',true),/id="title"/);assert.match(detailHero(i,'en'),/class="hero-image"/);});
+test('cover titles support explicitly separated sizes in both preview and public rendering',()=>{
+ const data=structuredClone(source),item=data.items[0],first='If On A Starry Night,',second='A Traveler';
+ item.title.en=first+'\n'+second;
+ setCoverTextSize(item,'title','en',0,first.length,40);
+ setCoverTextSize(item,'title','en',first.length+1,item.title.en.length,96);
+ setCoverTextSize(item,'subtitle','zh',0,2,24);
+ const restored=validate(JSON.parse(JSON.stringify(data))).items[0];
+ for(const editing of [false,true]){
+  assert.match(detailHero(restored,'en',editing),/--cover-size:40">If On A Starry Night,<\/span>\n<span class="cover-sized-text" style="--cover-size:96">A Traveler<\/span>/);
+  assert.doesNotMatch(detailHero(restored,'en',editing),/--cover-size:24/);
+  assert.match(detailHero(restored,'zh',editing),/--cover-size:24/);
+ }
+ restored.coverTextSizes.title.en[1].from=0;
+ assert.throws(()=>validate({...data,items:[restored,...data.items.slice(1)]}),/Invalid cover text size range/);
+});
+test('editing and resetting cover text sizes only change the affected ranges',()=>{
+ const data=structuredClone(source),item=data.items[0];
+ item.title.en='BBBB next';
+ setCoverTextSize(item,'title','en',2,4,36);
+ setCoverTextSize(item,'title','en',5,9,92);
+ updateCoverText(item,'title','en','BBBBB next',{from:0,to:0});
+ assert.deepEqual(item.coverTextSizes.title.en,[{from:3,to:5,size:36},{from:6,to:10,size:92}]);
+ setCoverTextSize(item,'title','en',7,9,null);
+ updateCoverText(item,'title','en','BBBBB\nnext',{from:5,to:6});
+ assert.deepEqual(item.coverTextSizes.title.en,[{from:3,to:5,size:36},{from:6,to:7,size:92},{from:9,to:10,size:92}]);
+ assert.doesNotThrow(()=>validate(data));
+});
 test('grid migration names containers and expands capacity without losing content',()=>{const d=migrate(structuredClone(source));setupV3(d);const item=d.items[0],before=JSON.stringify(item.blocks.map(b=>b.text));migrateGrid(item);assert.equal(Object.values(item.layouts)[0].name,'Container 1');assert.ok(Object.values(item.layouts).every(l=>l.type==='grid'&&l.columns>=1&&l.rows>=1));assert.equal(JSON.stringify(item.blocks.map(b=>b.text)),before);assert.doesNotThrow(()=>validate(d));});
 test('partial styling targets exactly the selected range and preserves other language',()=>{const block={text:{zh:'修改这些文字',en:'English text'},runs:{}};assert.equal(applyRunStyle(block,'zh',[2,4],{color:'primary',size:32}),true);assert.deepEqual(block.runs.zh[0],{from:2,to:4,style:{color:'primary',size:32}});assert.equal(block.runs.en,undefined);assert.equal(applyRunStyle(block,'zh',[0,99],{color:'text'}),false);assert.match(richText(block,'zh'),/var\(--red\)/);});
 test('selection bold toggles on and off without affecting adjacent text',()=>{const b={text:{zh:'一二三四',en:'ABCD'},typography:{bold:false}};toggleRangeBold(b,'zh',[1,3]);assert.equal(b.runs.zh.at(-1).style.bold,true);assert.match(richText(b,'zh'),/font-weight:800/);toggleRangeBold(b,'zh',[1,3]);assert.equal(b.runs.zh.at(-1).style.bold,false);assert.equal(b.runs.en,undefined);});

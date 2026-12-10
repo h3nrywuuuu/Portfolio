@@ -17,6 +17,21 @@ export function validate(data){
  const ids=new Set();
  for(const item of data.items){if(!/^[a-z0-9-]+$/.test(item.id)||ids.has(item.id)||!categories.includes(item.category))throw Error('Invalid or duplicate project ID');ids.add(item.id);
  for(const key of ['title','subtitle'])if(!item[key]||!['zh','en'].every(l=>typeof item[key][l]==='string'))throw Error('Missing bilingual text');
+ if(item.coverTextSizes!==undefined){
+  const isRecord=value=>value&&typeof value==='object'&&!Array.isArray(value);
+  if(!isRecord(item.coverTextSizes))throw Error('Invalid cover text sizes');
+  for(const [key,languages] of Object.entries(item.coverTextSizes)){
+   if(!['title','subtitle'].includes(key)||!isRecord(languages))throw Error('Invalid cover text field');
+   for(const [language,runs] of Object.entries(languages)){
+    if(!['zh','en'].includes(language)||!Array.isArray(runs))throw Error('Invalid cover text sizes');
+    let end=0;
+    for(const run of runs){
+     if(!run||!Number.isInteger(run.from)||!Number.isInteger(run.to)||run.from<end||run.to<=run.from||run.to>item[key][language].length||!Number.isFinite(run.size)||run.size<10||run.size>120)throw Error('Invalid cover text size range');
+     end=run.to;
+    }
+   }
+  }
+ }
  if(!/^\d{4}-\d{2}-\d{2}$/.test(item.updated)||!Array.isArray(item.tags)||!item.tags.every(t=>typeof t==='string')||!Array.isArray(item.blocks)||!['draft','published'].includes(item.status))throw Error('Invalid project metadata');
  const parsed=new Date(item.updated+'T00:00:00Z');if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==item.updated)throw Error('Invalid date');
  if(!validURL(item.cover))throw Error('Invalid cover');

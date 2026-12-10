@@ -39,6 +39,8 @@ npm run build
 2. **本地文件与草稿**：本机服务将完整编辑内容写入 `.portfolio-workspace.json`，保留一份上一版本备份，并将状态为“展示”的内容写入 `content.json`。保存成功后会清理已被本机版本覆盖的浏览器草稿。“保存草稿”仍可手动写入浏览器，独立的旧草稿可导出备份。
 3. **GitHub Desktop 提交并推送**：同步完成后，在 Desktop 的 Portfolio 仓库提交变更并 Push origin。首次需登录 Desktop。推送 main 会触发 `.github/workflows/pages.yml`，测试、构建并部署。
 
+本机保存只提交改动的作品、站点设置和作品顺序。每次保存请求的默认上限为 128 MiB，可在启动服务前设置 `STUDIO_MAX_CONTENT_MIB` 调整。公开构建会生成作品目录和独立的页面 JSON。访客打开首页、About 或作品详情时才请求对应的页面内容。
+
 也提供“发布到 GitHub”命令行推送按钮，使用 Git Credential Manager 已有凭据。GitHub Desktop 的登录未必供系统 Git 使用；没有命令行凭据时请使用 Desktop 流程。按钮报告推送与部署是不同阶段，部署结果需看 GitHub Actions。
 
 首次部署还需在仓库 Settings → Pages → Build and deployment → Source 选择 GitHub Actions。

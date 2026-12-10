@@ -1,6 +1,6 @@
 import {selectedStudioContainer,selectStudioContainer} from './studio-ui.js';
 import {insertionContainer,moveBlockTo} from './layout-model.js';
-import {contentRevision} from './content-source.js';
+import {workspaceChanges,workspaceSnapshot} from './content-source.js';
 import {setupV3,renderBlocks} from './studio-v3.js';
 import {migrateGrid} from './layout-model.js';
 import {paletteControls,editorInteractions} from './studio-controls.js';
@@ -8,7 +8,8 @@ import {fonts,richText,updateText,applyParagraphStyle} from './enhancements.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||a));
 
-export function createStudioSync({getData,getRevision,onSaved,tr}){
+export function createStudioSync({baseData,getData,getRevision,onSaved,tr}){
+ let savedSnapshot=workspaceSnapshot(baseData);
  let edits=0,savedEdits=0,busy=false,conflict=false,savedAt,error='';
  let state='idle';
  const protect=e=>{e.preventDefault();e.returnValue=true;};
@@ -24,7 +25,7 @@ export function createStudioSync({getData,getRevision,onSaved,tr}){
    published:()=>tr('已推送 GitHub，请查看 Actions 部署结果。','Pushed to GitHub. Check Actions for deployment status.'),
    failed:()=>tr(`保存失败：${error}`,`Save failed: ${error}`),
    publishFailed:()=>tr(`发布未完成：${error}`,`Publishing did not complete: ${error}`),
-   conflict:()=>tr('本机内容已被其他工作台或 Git 更新。请先导出当前改动的备份，再刷新。','Another studio or Git updated the local content. Export a backup of these edits before refreshing.')
+   conflict:()=>tr('磁盘上的内容版本已变化。请先导出当前改动的备份，再刷新。','The version on disk has changed. Export a backup of these edits before refreshing.')
   };
   const text=messages[state]();
   if(status.dataset.message!==text){
@@ -48,11 +49,15 @@ export function createStudioSync({getData,getRevision,onSaved,tr}){
   const publish=mode==='publish',sendingEdits=edits;
   busy=true;state=publish?'publishing':'saving';paint();
   try{
-   const body=JSON.stringify(getData());
+   const data=getData();
+   const snapshot=workspaceSnapshot(data);
+   const changes=await workspaceChanges(data,savedSnapshot,snapshot);
+   const body=JSON.stringify(changes);
    const response=await fetch(publish?'/api/publish':'/api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Portfolio-Request':'studio','If-Match':`"${getRevision()}"`},body});
    const result=await response.json();
    if(response.ok||result.revision){
-    const revision=result.revision||await contentRevision(JSON.parse(body));
+    const revision=result.revision||changes.revision;
+    savedSnapshot=snapshot;
     savedEdits=sendingEdits;
     const current=edits===savedEdits;
     if(current)window.removeEventListener('beforeunload',protect);

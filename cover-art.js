@@ -3,7 +3,8 @@ export function createPortfolioCover(canvas,{theme='dark',colors,onReady=()=>{},
 
 // 独立 Canvas 实现，无网络资源。参考图采用接近方形的纵向构图。
 const CONFIG={duration:1700,stagger:35,slices:133,twist:.14,baseRotation:.10,baseScale:1.06,textScale:.7,hoverRadius:140,hoverLift:30,hoverScale:.10,hoverResponse:12,hoverTiltX:.48,hoverTiltY:-.62};
-const RIPPLE={travel:1200*8/9,response:1200*5/9,lift:27.3,scale:.091,tiltX:.117,tiltY:-.1495,edgeForce:.35};
+const RIPPLE={travel:(1200*8/9)/1.3,response:1200*5/9,displacement:27.3,pressDepth:45,scale:.091,tiltX:.117,tiltY:-.1495,edgeForce:.35};
+const CLICK_COOLDOWN=1000;
 // 唯一的公共基座：水平空间中的正方形，投影后为菱形。
 // 九个字母连接同一个底框；按投影后的轮廓方向选择落点，底端始终固定。
 function rotateBase(p){const u=(p.x-595)*CONFIG.baseScale,v=(p.y-800)*520/350*CONFIG.baseScale,c=Math.cos(CONFIG.baseRotation),s=Math.sin(CONFIG.baseRotation);return {x:595+u*c-v*s,y:800+(u*s+v*c)*350/520};}
@@ -22,9 +23,10 @@ const layouts=[
  ['L',591,594,-.87,.14,.14,142],['I',721,455,-.81,.14,.14,142],
  ['O',850,345,-.67,.14,.14,142]
 ];
-let w=0,h=0,scale=1,ox=0,oy=0,start=performance.now(),raf=0,dpr=1,lastDraw=0,needsMotion=true;
+let w=0,h=0,scale=1,ox=0,oy=0,start=null,raf=0,dpr=1,lastDraw=0,needsMotion=true;
+let preparedLetters=0;
 const pointer={x:-9999,y:-9999};
-let ripples=[];
+let ripples=[],visiblePoses=[],cooldownUntil=0;
 // 从真实字形的内外轮廓采样，O 的内圈和 P/R 的字腔也会产生丝线。
 const glyphCache=new Map();
 function glyph(char){
@@ -87,7 +89,7 @@ function simplifyContour(loop,tolerance){
  }
  return [...keep].sort((a,b)=>a-b).slice(0,-1).map(i=>p[i]);
 }
-const letters=layouts.map((l,i)=>({x:l[1],y:l[2],z:l[3],rx:l[4],ry:l[5],size:l[6],i,...glyph(l[0]),hover:0,hoverVelocity:0,tiltX:0,tiltY:0,paths:null,pathMatrix:null}));
+const letters=layouts.map((l,i)=>({x:l[1],y:l[2],z:l[3],rx:l[4],ry:l[5],size:l[6],i,...glyph(l[0]),hover:0,hoverVelocity:0,tiltX:0,tiltY:0,paths:null,pathMatrix:null,press:null,waveResumeAt:0}));
 const startTravel=.30;
 const openingDuration=(CONFIG.duration+(letters.length-1)*CONFIG.stagger)*(1-startTravel);
 // 恢复缩小 30% 版本的中心坐标和间距；与当前字形宽度解耦，避免换字重挤动布局。
@@ -172,22 +174,78 @@ function pathsFor(l,m){
  });l.pathMatrix=m.slice();return l.paths;
 }
 function point(p,m){return {x:p.x*m[0]+p.y*m[2],y:p.x*m[1]+p.y*m[3]};}
-function rippleAt(index,playhead){
- let force=0;
- for(const {began,distances} of ripples){
-  const distance=distances[index];
-  const delay=distance*RIPPLE.travel;
-  const phase=(playhead-began-delay)/RIPPLE.response;
-  if(phase<=0||phase>=1)continue;
-  // Lift gently, settle through neutral, then finish with a small rebound.
-  const peak=.32,settle=.69;
-  const motion=phase<peak?.43*ease(phase/peak)
-   :phase<settle?.43*(1-ease((phase-peak)/(settle-peak)))
-   :-.055*Math.sin(Math.PI*(phase-settle)/(1-settle))**2;
-  const strength=1-(1-RIPPLE.edgeForce)*distance;
-  force+=motion*strength;
+function hitLetter(poses,x,y){
+ // Use the last drawn face. Enclosed counters belong to the letter's hit area.
+ for(let i=poses.length-1;i>=0;i--){
+  const pose=poses[i],[a,b,c,d]=pose.m,det=a*d-b*c;
+  const dx=x-pose.x,dy=y-pose.y;
+  const gx=(d*dx-c*dy)/det,gy=(a*dy-b*dx)/det;
+  for(const {begin,count} of pose.l.contours){
+   let inside=false;
+   for(let k=0,j=count-1;k<count;j=k++){
+    const p=pose.l.points[begin+k],q=pose.l.points[begin+j];
+    if((p.y>gy)!==(q.y>gy)&&gx<p.x+(q.x-p.x)*(gy-p.y)/(q.y-p.y))inside=!inside;
+   }
+   if(inside)return pose.l.i;
+  }
  }
- return Math.max(-1,Math.min(1,force));
+ return -1;
+}
+function clickTarget(x,y){
+ const visible=hitLetter(visiblePoses,x,y);
+ if(visible>=0)return visible;
+ // Also accept the rest position of a letter displaced by hover or an earlier wave.
+ const anchors=visiblePoses.flatMap(pose=>{
+  const l=pose.l;
+  if(l.hover>0||pose.ripple)return [{l,x:l.x,y:l.y,m:matrix({...l,hover:0,tiltX:0,tiltY:0})}];
+  return [];
+ });
+ return hitLetter(anchors,x,y);
+}
+const ripplePeak=.32,rippleSettle=.69,rippleAmplitude=.43;
+function rippleMotion(phase){
+ if(phase<ripplePeak)return rippleAmplitude*ease(phase/ripplePeak);
+ if(phase<rippleSettle)return rippleAmplitude*(1-ease((phase-ripplePeak)/(rippleSettle-ripplePeak)));
+ return -.055*Math.sin(Math.PI*(phase-rippleSettle)/(1-rippleSettle))**2;
+}
+function pressAt(press,playhead){
+ const phase=Math.max(0,(playhead-press.began)/RIPPLE.response);
+ const motion=rippleMotion(phase);
+ const attack=ease(Math.min(1,phase/ripplePeak));
+ const release=ease(Math.max(0,(phase-rippleSettle)/(1-rippleSettle)));
+ return {
+  shape:motion*press.strength+press.fromShape*(1-attack),
+  vertical:press.fromOffset*(1-release)+RIPPLE.pressDepth*motion
+ };
+}
+function waveAt(letter,playhead){
+ let force=0,vertical=0;
+ for(const {began,distances,hit} of ripples){
+  if(letter.i===hit)continue;
+  const distance=distances[letter.i],arrival=began+distance*RIPPLE.travel;
+  if(arrival<letter.waveResumeAt)continue;
+  const phase=(playhead-arrival)/RIPPLE.response;
+  if(phase<=0||phase>=1)continue;
+  const strength=1-(1-RIPPLE.edgeForce)*distance;
+  const impulse=rippleMotion(phase)*strength;
+  force+=impulse;
+  vertical-=Math.max(0,impulse)*RIPPLE.displacement;
+ }
+ return {shape:Math.max(-1,Math.min(1,force)),vertical:Math.max(-RIPPLE.displacement,vertical)};
+}
+function startPress(letter,pose,began,strength){
+ const fromOffset=pose.y-letter.y+CONFIG.hoverLift*letter.hover;
+ letter.press={began,fromOffset,fromShape:pose.ripple,strength};
+ letter.waveResumeAt=began+RIPPLE.response;
+}
+function updateHover(letter,influence,dt){
+ // Critically damped spring, preserving velocity when the hover target moves.
+ const seconds=dt/60,omega=CONFIG.hoverResponse,delta=letter.hover-influence;
+ const carry=(letter.hoverVelocity+omega*delta)*seconds,decay=Math.exp(-omega*seconds);
+ letter.hover=influence+(delta+carry)*decay;
+ letter.hoverVelocity=(letter.hoverVelocity-omega*carry)*decay;
+ if(Math.abs(letter.hover-influence)>.0003||Math.abs(letter.hoverVelocity)>.003)needsMotion=true;
+ else{letter.hover=influence;letter.hoverVelocity=0;}
 }
 function draw(now){
  const dt=Math.min(2,Math.max(.25,(now-lastDraw)/(1000/60)||1));lastDraw=now;
@@ -202,22 +260,18 @@ function draw(now){
  const poses=letters.map(l=>{
   const progress=reduced.matches?1:Math.max(0,Math.min(1,(playhead/(1-startTravel)-l.i*CONFIG.stagger)/CONFIG.duration));
   const rise=(1-startTravel)*(1-ease(progress))*1030;
-  const distance=Math.hypot(pointer.x-l.x,pointer.y-(l.y+rise));
-  const influence=reduced.matches||!ready?0:Math.max(0,1-distance/CONFIG.hoverRadius);
-  // 临界阻尼的解析解：从静止平滑加速再减速，不周期振荡。
-  // 改变目标时保留当前速度，快速移入移出不会重启动画而产生跳变。
-  const seconds=dt/60,omega=CONFIG.hoverResponse,delta=l.hover-influence;
-  const carry=(l.hoverVelocity+omega*delta)*seconds,decay=Math.exp(-omega*seconds);
-  l.hover=influence+(delta+carry)*decay;
-  l.hoverVelocity=(l.hoverVelocity-omega*carry)*decay;
+  if(playhead>=l.waveResumeAt)l.press=null;
   if(reduced.matches){l.hover=0;l.hoverVelocity=0;}
-  if(Math.abs(l.hover-influence)>.0003||Math.abs(l.hoverVelocity)>.003)needsMotion=true;
-  else{l.hover=influence;l.hoverVelocity=0;}
+  // Hold the existing hover pose while the click ripple plays through.
+  else if(!l.press&&now>=cooldownUntil){
+   const distance=Math.hypot(pointer.x-l.x,pointer.y-(l.y+rise));
+   updateHover(l,ready?Math.max(0,1-distance/CONFIG.hoverRadius):0,dt);
+  }
   // 同一进度统一控制上移、缩放和倾转，字面与等高线一起运动。
   l.tiltX=CONFIG.hoverTiltX*l.hover;l.tiltY=CONFIG.hoverTiltY*l.hover;
-  const ripple=rippleAt(l.i,playhead);
+  const {shape:ripple,vertical}=l.press?pressAt(l.press,playhead):waveAt(l,playhead);
   const base=matrix(l),m=ripple?matrix(l,ripple):base;
-  return {l,x:l.x,y:l.y+rise-CONFIG.hoverLift*l.hover-RIPPLE.lift*ripple,base,m,ripple,progress};
+  return {l,x:l.x,y:l.y+rise-CONFIG.hoverLift*l.hover+vertical,base,m,ripple,progress};
  });
  // 只绘制同一高度参数上的闭合截面，逐层由字形变成公共方框。
  for(const pose of poses){
@@ -245,39 +299,65 @@ function draw(now){
  // 白色字面最后绘制，确保始终清晰；投影矩阵与丝线顶端完全相同。
  for(const {l,x,y,m} of poses){ctx.save();ctx.translate(x,y);ctx.transform(...m,0,0);ctx.drawImage(light?l.darkImage:l.image,-100,-107);ctx.restore();}
  ctx.restore();
+ visiblePoses=poses;
 }
 
 function wake(){if(!disposed&&!raf&&!document.hidden)raf=requestAnimationFrame(animate);}
 function animate(now){
  raf=0;if(disposed)return;
  try{
+  if(start===null){
+   // Precompute at most two letters per frame while the cover is still blank.
+   const end=Math.min(preparedLetters+2,letters.length);
+   while(preparedLetters<end){
+    const letter=letters[preparedLetters++];
+    pathsFor(letter,matrix(letter));
+   }
+   ctx.fillStyle=background;ctx.fillRect(0,0,w,h);
+   if(preparedLetters<letters.length){wake();return;}
+   start=lastDraw=now;
+  }else if(!ready){
+   // A slow frame should extend the entrance instead of skipping a stretch of it.
+   start+=Math.max(0,now-lastDraw-50);
+  }
   draw(now);
   if(!ready&&(reduced.matches||now-start>=openingDuration)){ready=true;onReady();}
   if(needsMotion)wake();
  }catch(error){destroy();onError(error);}
 }
 const listen=(target,type,fn,options={})=>target.addEventListener(type,fn,{...options,signal:events.signal});
-listen(canvas,'pointermove',e=>{if(e.pointerType==='touch')return;const rect=canvas.getBoundingClientRect();pointer.x=(e.clientX-rect.left-ox)/scale;pointer.y=(e.clientY-rect.top-oy)/scale;wake();},{passive:true});
+listen(canvas,'pointermove',e=>{
+ if(e.pointerType==='touch')return;
+ const rect=canvas.getBoundingClientRect();
+ pointer.x=(e.clientX-rect.left-ox)/scale;pointer.y=(e.clientY-rect.top-oy)/scale;
+ wake();
+},{passive:true});
 listen(canvas,'pointerleave',()=>{pointer.x=pointer.y=-9999;wake();});
 listen(canvas,'click',e=>{
- if(!ready||reduced.matches)return;
+ const now=performance.now();
+ if(!ready||reduced.matches||now<cooldownUntil)return;
+ cooldownUntil=now+CLICK_COOLDOWN;
+ for(const l of letters)l.hoverVelocity=0;
  const rect=canvas.getBoundingClientRect();
  const x=(e.clientX-rect.left-ox)/scale,y=(e.clientY-rect.top-oy)/scale;
  const distances=letters.map(l=>Math.hypot(x-l.x,y-l.y));
  const farthest=Math.max(...distances,1);
- ripples.push({began:performance.now()-start,distances:distances.map(distance=>distance/farthest)});
+ const began=now-start,normalized=distances.map(distance=>distance/farthest);
+ const hit=clickTarget(x,y);
+ if(hit>=0)startPress(letters[hit],visiblePoses[hit],began,1-(1-RIPPLE.edgeForce)*normalized[hit]);
+ ripples.push({began,distances:normalized,hit});
  wake();
 });
 listen(document,'visibilitychange',()=>{
  cancelAnimationFrame(raf);raf=0;
  if(document.hidden){hiddenAt=performance.now();}
- else{const now=performance.now();if(hiddenAt!==null)start+=now-hiddenAt;hiddenAt=null;lastDraw=now;wake();}
+ else{const now=performance.now();if(hiddenAt!==null&&start!==null)start+=now-hiddenAt;hiddenAt=null;lastDraw=now;wake();}
 });
-listen(reduced,'change',()=>{pointer.x=pointer.y=-9999;if(reduced.matches)ripples=[];wake();});
+listen(reduced,'change',()=>{pointer.x=pointer.y=-9999;if(reduced.matches){ripples=[];for(const l of letters){l.press=null;l.waveResumeAt=0;}}wake();});
 listen(window,'resize',resize,{passive:true});
-function destroy(){if(disposed)return;disposed=true;events.abort();cancelAnimationFrame(raf);raf=0;for(const l of letters)l.paths=null;glyphCache.clear();canvas.width=canvas.height=1;}
+function destroy(){if(disposed)return;disposed=true;events.abort();cancelAnimationFrame(raf);raf=0;visiblePoses=[];for(const l of letters)l.paths=null;glyphCache.clear();canvas.width=canvas.height=1;}
 function freeze(){events.abort();cancelAnimationFrame(raf);raf=0;ripples=[];}
-start=performance.now();lastDraw=start;resize();
+resize();
 return {
  setTheme(value,palette){if(events.signal.aborted)return;light=value==='light';applyColors(palette);wake();},
  freeze,

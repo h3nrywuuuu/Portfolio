@@ -10,12 +10,18 @@ test('autosave checks every 10 seconds, retries and protects edits made during a
  t.mock.method(globalThis,'setInterval',(callback,ms)=>{assert.equal(ms,10000);tick=callback;});
  globalThis.document={getElementById:id=>controls[id]};
  globalThis.window=win;
- const data={title:'Initial'};
+ const data={items:[{id:'current',title:'Initial'},{id:'other',title:'Unchanged',cover:'image data'}]};
+ const baseData=structuredClone(data);
  const requests=[];
- t.mock.method(globalThis,'fetch',(url,options)=>new Promise(resolve=>requests.push({url,options,resolve})));
+ const waiters=[];
+ t.mock.method(globalThis,'fetch',(url,options)=>new Promise(resolve=>{
+  requests.push({url,options,resolve});
+  waiters.shift()?.();
+ }));
+ const waitForFetch=count=>requests.length>=count?Promise.resolve():new Promise(resolve=>waiters.push(resolve));
  t.after(()=>{delete globalThis.document;delete globalThis.window;});
  let revision='initial';
- const sync=createStudioSync({getData:()=>data,getRevision:()=>revision,onSaved:value=>{revision=value;},tr:(_,en)=>en});
+ const sync=createStudioSync({baseData,getData:()=>data,getRevision:()=>revision,onSaved:value=>{revision=value;},tr:(_,en)=>en});
  const wantsToLeave=()=>win.dispatchEvent(new Event('beforeunload',{cancelable:true}));
  const reply=(request,status,body)=>request.resolve(new Response(JSON.stringify(body),{status}));
 
@@ -24,14 +30,18 @@ test('autosave checks every 10 seconds, retries and protects edits made during a
  assert.equal(wantsToLeave(),true);
 
  sync.markEdited();
- data.title='First edit';
+ data.items[0].title='First edit';
  const firstSave=tick();
+ await waitForFetch(1);
  assert.equal(wantsToLeave(),false);
  assert.equal(requests[0].url,'/api/save');
- assert.equal(requests[0].options.body,JSON.stringify(data));
+ const firstPatch=JSON.parse(requests[0].options.body);
+ assert.deepEqual(firstPatch.items,[data.items[0]]);
+ assert.deepEqual(firstPatch.order,['current','other']);
+ assert.equal(firstPatch.settings,undefined);
 
  sync.markEdited();
- data.title='Newer edit';
+ data.items[0].title='Newer edit';
  await tick();
  assert.equal(requests.length,1);
  reply(requests[0],200,{revision:'first'});
@@ -39,13 +49,15 @@ test('autosave checks every 10 seconds, retries and protects edits made during a
  assert.equal(wantsToLeave(),false);
 
  const unsuccessfulSave=tick();
+ await waitForFetch(2);
  assert.equal(requests[1].options.headers['If-Match'],'"first"');
  reply(requests[1],409,{error:'Another save is running'});
  await unsuccessfulSave;
  assert.match(status.textContent,/Save failed/);
 
  const retry=tick();
- assert.equal(requests[2].options.body,JSON.stringify(data));
+ await waitForFetch(3);
+ assert.equal(requests[2].options.body,requests[1].options.body);
  reply(requests[2],200,{revision:'second'});
  await retry;
  assert.match(status.textContent,/Saved to this computer/);
@@ -54,8 +66,9 @@ test('autosave checks every 10 seconds, retries and protects edits made during a
  assert.equal(requests.length,3);
 
  sync.markEdited();
- data.title='Yet another edit';
+ data.items[0].title='Yet another edit';
  const outdatedSave=tick();
+ await waitForFetch(4);
  reply(requests[3],412,{error:'Local content changed'});
  await outdatedSave;
  assert.match(status.textContent,/Export a backup/);

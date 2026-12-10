@@ -1,7 +1,7 @@
 import {selectedStudioContainer,selectStudioContainer} from './studio-ui.js';
 import {createContainer,containerOrder,moveContainer,deleteContainer,duplicateContainer} from './layout-model.js';
 import {richText,updateText,applyParagraphStyle,coversParagraph,style as textStyle} from './enhancements.js';
-import {textRoles} from './design-system.js';
+import {textRoles,coverTextMarkup,setCoverTextSize,updateCoverText} from './design-system.js';
 import {openStudioMenu} from './studio-menu.js';
 import {bindImageTools} from './image-tools.js';
 import {migrateGrid} from './layout-model.js';
@@ -45,7 +45,7 @@ export function bindEditorV4(ctx){const {item,b,lang,tr,snapshot,render,selected
  if($('#inline-apply'))$('#inline-apply').onclick=()=>applySelection({color:$('#inline-color').value,size:Number($('#inline-size').value)});
  // Backspace never deletes a block. Delete only removes blocks outside text editing.
  const containerAction=(id,action)=>{if(action==='undo'||action==='redo'){document.getElementById(action)?.click();return;}snapshot();let next=id;const order=containerOrder(item),index=order.indexOf(id);if(action==='up'||action==='down')moveContainer(item,id,index+(action==='up'?-1:1));else if(action==='duplicate')next=duplicateContainer(item,id);else if(action==='delete')next=deleteContainer(item,id);selectStudioContainer(item,next);setSelected(next?-1:Math.min(0,item.blocks.length-1));render();const section=[...document.querySelectorAll('.canvas [data-layout]')].find(el=>el.dataset.layout===next);section?.scrollIntoView({block:'nearest',behavior:'instant'});section?.focus({preventScroll:true});};
- const oldKeyboard=document.onkeydown;document.onkeydown=e=>{if(!location.hash.endsWith('/studio'))return;const text=e.target.closest('input,textarea,select,[contenteditable="true"]');if(e.key==='Backspace'){if(!text)e.preventDefault();return;}const id=selectedStudioContainer(item);if(id&&!text&&(e.key==='Delete'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'))){e.preventDefault();containerAction(id,e.key==='Delete'?'delete':'duplicate');return;}oldKeyboard?.(e);};
+ const oldKeyboard=document.onkeydown;document.onkeydown=e=>{if(!location.hash.endsWith('/studio'))return;const text=e.target.closest('input,textarea,select,[contenteditable]');if(e.key==='Backspace'){if(!text)e.preventDefault();return;}const id=selectedStudioContainer(item);if(id&&!text&&(e.key==='Delete'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'))){e.preventDefault();containerAction(id,e.key==='Delete'?'delete':'duplicate');return;}oldKeyboard?.(e);};
  const toggleSelectionBold=()=>{capture();const range=activeRange||areaRange;if(!range){tell(tr('请先选中文字。','Select text first.'));return;}snapshot();toggleRangeBold(item.blocks[range.index],lang,[range.from,range.to]);repaint(range.index);};
  if(b?.type==='text'){const bold=document.createElement('button');bold.id='inline-bold';bold.textContent=tr('选中文字加粗／取消粗体','Toggle selected text bold');bold.onpointerdown=e=>e.preventDefault();bold.onclick=toggleSelectionBold;document.querySelector('.inline-controls').append(bold);}
  canvas.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&e.target.closest('.prose[contenteditable]')){e.preventDefault();e.stopImmediatePropagation();toggleSelectionBold();}},true);
@@ -53,15 +53,121 @@ export function bindEditorV4(ctx){const {item,b,lang,tr,snapshot,render,selected
  const style=change=>{snapshot();if(target)applyRunStyle(block,lang,[target.from,target.to],change);else applyParagraphStyle(block,change,lang);finish();};
  openStudioMenu({event:e,tr,block,layouts:item.layouts,selectedText:!!target&&!coversParagraph(block,lang,target.from,target.to),onSize:size=>style({size}),onColor:color=>style({color}),onBold:()=>{if(target){snapshot();toggleRangeBold(block,lang,[target.from,target.to]);finish();}else style({bold:!block.typography.bold});},onMove:id=>{snapshot();block.container=id;block.span=1;block.start=1;block.bleed=false;migrateGrid(item);setSelected(index);render();},onAction:action=>{if(action==='undo'||action==='redo'){document.getElementById(action)?.click();return;}if(action==='duplicate'){snapshot();item.blocks.splice(index+1,0,structuredClone(block));setSelected(index+1);render();return;}if(action==='delete'){snapshot();item.blocks.splice(index,1);setSelected(Math.max(0,index-1));render();return;}const next=index+(action==='up'?-1:1);if(next<0||next>=item.blocks.length)return;snapshot();item.blocks.splice(index,1);item.blocks.splice(next,0,block);setSelected(next);render();}});
  };
- bindImageTools(ctx);if(!selectedContainer)bindBilingualEditor(ctx);bindInsertDock(ctx);
+ bindImageTools(ctx);bindCoverEditor(ctx);if(!selectedContainer)bindBilingualEditor(ctx);bindInsertDock(ctx);
 }
 let dockObserver;
 function bindInsertDock(ctx){document.querySelector('.insert-dock')?.remove();const dock=document.createElement('div');dock.className='insert-dock';dock.setAttribute('role','toolbar');dock.setAttribute('aria-label','Insert content');document.querySelectorAll('.canvas>.add-blocks').forEach(row=>{while(row.firstChild)dock.append(row.firstChild);row.remove();});const add=document.createElement('button');add.id='new-container';add.textContent=ctx.tr('＋ 容器','＋ Container');add.onclick=()=>{ctx.snapshot();const id=createContainer(ctx.item);selectStudioContainer(ctx.item,id);ctx.setSelected(-1);ctx.render();const section=[...document.querySelectorAll('.canvas [data-layout]')].find(el=>el.dataset.layout===id);section?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});section?.focus({preventScroll:true});};dock.prepend(add);const destination=document.createElement('span');destination.className='studio-insert-target';const id=selectedStudioContainer(ctx.item)||ctx.b?.container;destination.textContent=ctx.tr('添加到：','Add to: ')+(ctx.item.layouts[id]?.name||ctx.tr('默认容器','default container'));dock.prepend(destination);document.querySelector('.studio-main').append(dock);const position=()=>{const mid=document.querySelector('.editor-middle');if(!mid||!dock.isConnected)return;const rect=mid.getBoundingClientRect();dock.style.left=Math.max(12,rect.left+12)+'px';dock.style.width=Math.max(200,rect.width-24)+'px';document.documentElement.style.setProperty('--insertbar-height',dock.getBoundingClientRect().height+'px');};dockObserver?.disconnect();dockObserver=new ResizeObserver(position);dockObserver.observe(document.querySelector('.editor-middle'));position();}
 
+function bindCoverEditor({item,lang,tr,snapshot}){
+ const entry=document.createElement('details');
+ entry.className='bilingual-entry';entry.open=true;
+ entry.innerHTML=`<summary>${tr('封面标题与简介 · 双语','Cover title & subtitle · bilingual')}</summary><fieldset>
+ <legend>${tr('局部字号','Selection size')}</legend>
+ <label>${tr('字号（px）','Size (px)')}<input id="cover-selection-size" type="number" min="10" max="120" step="1" value="32" required></label>
+ <div class="button-row"><button type="button" id="cover-size-apply" disabled>${tr('应用字号','Apply size')}</button><button type="button" id="cover-size-reset" disabled>${tr('恢复默认','Reset size')}</button></div>
+ <p class="hint" role="status">${tr('在画布或下方文字框中选中文字。按 Enter 可换行。','Select text on the canvas or below. Press Enter for a line break.')}</p>
+ </fieldset>`;
+ document.querySelector('.editor-right').prepend(entry);
+ const size=entry.querySelector('#cover-selection-size'),apply=entry.querySelector('#cover-size-apply');
+ const reset=entry.querySelector('#cover-size-reset'),status=entry.querySelector('[role=status]'),hint=status.textContent;
+ let selected=null;
+ const choose=(key,language,source,range)=>{
+  const next=range&&range.to>range.from?{key,language,source,...range}:null;
+  if(next&&selected?.source===source&&selected.from===next.from&&selected.to===next.to)return;
+  selected=next;
+  apply.disabled=reset.disabled=!selected;
+  status.textContent=selected?tr(`已选中 ${selected.to-selected.from} 个字符 · ${language==='zh'?'中文':'英文'}`,`Selected ${selected.to-selected.from} characters · ${language==='zh'?'Chinese':'English'}`):hint;
+ };
+ const change=value=>{
+  if(!selected)return;
+  const {key,language,source,from,to}=selected;
+  snapshot({force:true});
+  setCoverTextSize(item,key,language,from,to,value);
+  if(language===lang){
+   const root=document.getElementById(key);
+   root.innerHTML=coverTextMarkup(item,key,lang,true);
+   if(document.activeElement===root&&source===root)restore(root,from,to);
+  }
+  status.textContent=value===null?tr('已恢复选中文字的默认字号。','Selection reset to its default size.'):tr('已更新选中文字的字号。','Selection size updated.');
+ };
+ apply.onclick=()=>{if(size.reportValidity())change(size.valueAsNumber);};
+ reset.onclick=()=>change(null);
+ size.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply.click();}};
+
+ for(const [key,name] of [['title',tr('标题','Title')],['subtitle',tr('简介','Subtitle')]]){
+  const root=document.getElementById(key);
+  const repaint=()=>{
+   root.innerHTML=coverTextMarkup(item,key,lang,true);
+   if(key==='title')root.closest('.project-hero').querySelector('.hero-image').alt=item[key][lang];
+  };
+  const group=document.createElement('fieldset'),legend=document.createElement('legend');
+  legend.textContent=name;group.append(legend);entry.append(group);
+  let activeField;
+  for(const language of ['zh','en']){
+   const label=document.createElement('label'),field=document.createElement('textarea');
+   label.textContent=language==='zh'?'中文':'English';
+   field.rows=2;field.value=item[key][language];field.id=`cover-${key}-${language}`;
+   field.setAttribute('aria-label','Bilingual '+key+' '+language);
+   const read=()=>({from:field.selectionStart,to:field.selectionEnd});
+   const capture=()=>choose(key,language,field,read());
+   let before;
+   for(const event of ['focus','select','keyup','pointerup','blur'])field.addEventListener(event,capture);
+   field.onbeforeinput=()=>{before=read();snapshot();};
+   field.oninput=()=>{
+    updateCoverText(item,key,language,field.value,before);
+    if(language===lang)repaint();
+    choose(key,language,field,null);
+   };
+   if(language===lang)activeField=field;
+   label.append(field);group.append(label);
+  }
+  const read=()=>{
+   const selection=getSelection();
+   if(!selection?.rangeCount)return null;
+   const range=selection.getRangeAt(0);
+   if(!root.contains(range.startContainer)||!root.contains(range.endContainer))return null;
+   return {from:textOffset(root,range.startContainer,range.startOffset),to:textOffset(root,range.endContainer,range.endOffset)};
+  };
+  const capture=()=>choose(key,lang,root,read());
+  for(const event of ['focus','pointerup','keyup','blur'])root.addEventListener(event,capture);
+  let before,composing=false;
+  const write=(value,caret)=>{
+   updateCoverText(item,key,lang,value,before);
+   activeField.value=value;
+   repaint();
+   restore(root,caret);
+   choose(key,lang,root,null);
+  };
+  const insert=text=>{
+   before=read();
+   if(!before)return;
+   const {from,to}=before,old=item[key][lang];
+   snapshot();
+   write(old.slice(0,from)+text+old.slice(to),from+text.length);
+  };
+  root.addEventListener('compositionstart',()=>{composing=true;before=read();snapshot();});
+  root.addEventListener('compositionend',()=>{composing=false;write(root.textContent,read()?.to??root.textContent.length);});
+  root.onbeforeinput=e=>{
+   if(composing)return;
+   if(e.inputType==='insertParagraph'||e.inputType==='insertLineBreak'){
+    e.preventDefault();insert('\n');return;
+   }
+   before=read();snapshot();
+  };
+  root.oninput=()=>{if(!composing&&root.textContent!==item[key][lang])write(root.textContent,read()?.to??root.textContent.length);};
+  root.onpaste=e=>{e.preventDefault();insert(e.clipboardData.getData('text/plain').replace(/\r\n?/g,'\n'));};
+  root.oncontextmenu=e=>{
+   const range=read();
+   if(!range||range.to<=range.from)return;
+   e.preventDefault();
+   capture();
+   openStudioMenu({event:e,tr,coverSize:{edit:()=>{entry.open=true;size.focus();size.select();},reset:()=>change(null)}});
+  };
+ }
+}
+
 function bindBilingualEditor(ctx){
- const {item,b,lang,tr,snapshot,selected}=ctx,other=lang==='zh'?'en':'zh',right=document.querySelector('.editor-right'),fields={};if(!right)return;
- const entry=document.createElement('details');entry.className='bilingual-entry';entry.open=true;const summary=document.createElement('summary');summary.textContent=tr('标题与简介 · 双语对照','Title & subtitle · bilingual');entry.append(summary);right.prepend(entry);
- for(const [key,name] of [['title',tr('标题','Title')],['subtitle',tr('简介','Subtitle')]]){const group=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent=name;group.append(legend);for(const language of ['zh','en']){const label=document.createElement('label');label.textContent=language==='zh'?'中文':'English';const field=document.createElement('textarea');field.rows=2;field.value=item[key][language];field.setAttribute('aria-label','Bilingual '+key+' '+language);fields[key+'-'+language]=field;field.oninput=()=>{snapshot();item[key][language]=field.value;if(language===lang){const hero=document.getElementById(key);if(hero)hero.value=field.value;}};label.append(field);group.append(label);}entry.append(group);document.getElementById(key)?.addEventListener('input',e=>fields[key+'-'+lang].value=e.target.value);}
+ const {b,lang,tr,snapshot}=ctx,other=lang==='zh'?'en':'zh';
  if(!b)return;const current=document.querySelector('#block-text');if(!current)return;const label=current.closest('label'),group=document.createElement('fieldset');group.className='bilingual-block';const legend=document.createElement('legend');legend.textContent=tr('当前区块 · 双语对照','Selected block · bilingual');group.append(legend);label.before(group);label.firstChild.textContent=lang==='zh'?'中文':'English';current.setAttribute('aria-label','Bilingual block '+lang);group.append(label);const alternateLabel=document.createElement('label');alternateLabel.textContent=other==='zh'?'中文':'English';const alternate=document.createElement('textarea');alternate.id='block-text-other';alternate.rows=7;alternate.value=b.text[other]||'';alternate.setAttribute('aria-label','Bilingual block '+other);alternateLabel.append(alternate);if(other==='zh')group.insertBefore(alternateLabel,label);else group.append(alternateLabel);
  const note=document.createElement('p');note.className='hint';note.textContent=tr('文字独立输入；段落字号、粗体、颜色与字体中英共用。全选文字也会同步中英；仅部分文字的样式独立设置。','Text is independent; paragraph size, bold, color and font are shared. Selecting the entire paragraph also syncs both languages; partial selections stay independent.');group.append(note);
  const preview=document.createElement('div');preview.className='translation-preview';preview.setAttribute('aria-label','Alternate language preview');group.append(preview);const updatePreview=()=>{if(b.type==='text'){

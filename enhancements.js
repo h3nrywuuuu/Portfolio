@@ -10,7 +10,13 @@ export function normalizeParagraphStyles(block,preferred){
  for(const lang of ['zh','en'])if(block.runs?.[lang])block.runs[lang]=block.runs[lang].filter(r=>!coversParagraph(block,lang,r.from,r.to));
 }
 export function applyParagraphStyle(block,change,lang){normalizeParagraphStyles(block,lang);block.typography??={};Object.assign(block.typography,change);for(const runs of Object.values(block.runs||{}))for(const run of runs)for(const key of Object.keys(change))delete run.style[key];}
-export function updateText(b,lang,next){const old=b.text[lang]||'';let left=0,right=0;while(left<old.length&&left<next.length&&old[left]===next[left])left++;while(right<old.length-left&&right<next.length-left&&old[old.length-1-right]===next[next.length-1-right])right++;const end=old.length-right,delta=next.length-old.length;b.runs??={};b.runs[lang]=(b.runs[lang]||[]).map(r=>({...r,from:r.from>=end?r.from+delta:Math.min(r.from,left),to:r.to>=end?r.to+delta:r.to>left?next.length-right:r.to})).filter(r=>r.to>r.from&&r.from>=0);b.text[lang]=next;}
+export function textChange(old,next){
+ let from=0,suffix=0;
+ while(from<old.length&&from<next.length&&old[from]===next[from])from++;
+ while(suffix<old.length-from&&suffix<next.length-from&&old[old.length-1-suffix]===next[next.length-1-suffix])suffix++;
+ return {from,to:old.length-suffix,newEnd:next.length-suffix};
+}
+export function updateText(b,lang,next){const old=b.text[lang]||'',{from:left,to:end,newEnd}=textChange(old,next),delta=next.length-old.length;b.runs??={};b.runs[lang]=(b.runs[lang]||[]).map(r=>({...r,from:r.from>=end?r.from+delta:Math.min(r.from,left),to:r.to>=end?r.to+delta:r.to>left?newEnd:r.to})).filter(r=>r.to>r.from&&r.from>=0);b.text[lang]=next;}
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function style(s={}){return `font-family:${fonts[s.font]||fonts.sans};font-size:var(--type-${textRole(s.size||20)});font-weight:${s.bold?800:400};${['text','muted','primary','secondary'].includes(s.color)?`color:var(${{text:'--ink',muted:'--muted',primary:'--red',secondary:'--blue'}[s.color]});`:/^#[0-9a-f]{6}$/i.test(s.color)?`color:${s.color};`:''}`}
 export function richText(b,lang){const text=b.text[lang]||b.text.zh||'', runs=b.runs?.[lang]||[];const bounds=[...new Set([0,text.length,...runs.flatMap(r=>[Math.min(text.length,r.from),Math.min(text.length,r.to)])])].sort((a,b)=>a-b);return bounds.slice(0,-1).map((start,n)=>{const active=runs.filter(r=>r.from<=start&&r.to>=bounds[n+1]);const s=Object.assign({},b.typography||{},...active.map(r=>r.style));return `<span style="${escape(style(s))}">${escape(text.slice(start,bounds[n+1])).replace(/\n/g,'<br>')}</span>`}).join('')}
