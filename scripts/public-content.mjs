@@ -16,7 +16,9 @@ export async function writePublicPages(root,{items,site,media={},...shared}) {
  }
  for(const item of items){
   const {id,category,title,subtitle,cover,status,tags,updated}=item;
-  index.items.push({id,category,title,subtitle,cover,status,tags,updated,blocks:[]});
+  const summary={id,category,title,subtitle,cover,status,tags,updated,blocks:[]};
+  if(item.coverTextSizes?.title)summary.coverTextSizes={title:item.coverTextSizes.title};
+  index.items.push(summary);
   pages.push([`/work/${id}`,`./pages/work/${id}.json`,{item}]);
  }
  index.media=referencedMedia(index,media);

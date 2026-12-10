@@ -104,11 +104,13 @@
 .header nav a,.header .wordmark,.header .controls button{display:inline-block;transform-origin:center;transition:transform .35s cubic-bezier(.16,1,.3,1),color .25s ease}.header nav a:hover,.header nav a:focus-visible,.header .wordmark:hover,.header .wordmark:focus-visible,.header .controls button:hover,.header .controls button:focus-visible{transform:scale(1.055);background:none}
 .site-font-control{margin:8px 0 18px}.site-font-control select{font-size:12px}.site-page-preview .section-label{display:none}.site-page-preview .filters,.site-page-preview .section-label,.site-page-preview .bio-row,.site-page-preview .text-link{border-top:0;border-bottom:0}
 
-.hero-copy h1,.hero-copy>p{white-space:pre-wrap;overflow-wrap:anywhere}
-.hero-copy :is(h1,p):has(.cover-sized-text){line-height:0}
-.hero-copy h1>span{line-height:1.15;letter-spacing:-.045em}
+.showcase>.card{container-type:inline-size}
+.hero-copy h1,.hero-copy>p,.showcase .card-title h2{white-space:pre-wrap;overflow-wrap:anywhere}
+.hero-copy :is(h1,p):has(.cover-sized-text),.showcase .card-title h2:has(.cover-sized-text){line-height:0}
+.hero-copy h1>span,.showcase .card-title h2>span{line-height:1.15;letter-spacing:-.045em}
 .hero-copy p>span{line-height:1.4}
-.hero-copy .cover-sized-text{font-size:min(calc(var(--cover-size) * 1px),calc(var(--cover-size) * .15625cqi))}
+.cover-sized-text{font-size:min(calc(var(--cover-size) * 1px),calc(var(--cover-size) * .15625cqi))}
+.showcase .card-title>span{flex-shrink:0}
 .canvas .hero-copy [contenteditable]{cursor:text;min-height:1em}
 .canvas .hero-copy [contenteditable]:focus{outline:2px solid var(--blue);outline-offset:4px}
 .canvas .hero-copy [contenteditable]:empty::before{content:attr(aria-label);opacity:.65;pointer-events:none}

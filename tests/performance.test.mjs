@@ -22,13 +22,16 @@ test('public page data is separate from the index and participates in cache vers
  const dir=await mkdtemp(path.join(tmpdir(),'portfolio-pages-'));
  try{
   const cover='./assets/cover.png',illustration='./assets/detail.png';
-  const item={id:'work-one',status:'published',cover,blocks:[{src:illustration}]};
+  const titleSizes={en:[{from:0,to:4,size:40},{from:5,to:10,size:96}]};
+  const item={id:'work-one',status:'published',cover,title:{en:'Work\nTitle',zh:'作品'},subtitle:{en:'Subtitle',zh:'简介'},coverTextSizes:{title:titleSizes,subtitle:{en:[{from:0,to:1,size:24}]}},blocks:[{src:illustration}]};
   const data={version:1,items:[item],site:{brand:'Studio',about:{title:'About'}},media:{[cover]:{bytes:1},[illustration]:{bytes:2}}};
   await writeFile(path.join(dir,'index.html'),'<script src="./app.js"></script>');
   await writeFile(path.join(dir,'app.js'),'');
   const files=await writePublicPages(dir,data);
   const index=JSON.parse(await readFile(path.join(dir,'content.json'),'utf8'));
   assert.deepEqual(index.items[0].blocks,[]);
+  assert.equal(index.items[0].title.en,'Work\nTitle');
+  assert.deepEqual(index.items[0].coverTextSizes,{title:titleSizes});
   assert.equal(index.site.about,undefined);
   assert.deepEqual(Object.keys(index.media),[cover]);
   const pageFile=path.join(dir,index.pageFiles['/work/work-one']);
