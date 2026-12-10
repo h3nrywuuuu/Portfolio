@@ -4,10 +4,11 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
 const source=await readFile(new URL('../cover-art.js',import.meta.url),'utf8');
-function renderer({reduced=false}={}){
+function renderer({reduced=false,fillPixels}={}){
  let now=0,id=0,ready=0,draws=0,paths=0,lastY=0,lastMatrix;const frames=new Map(),errors=[],glyphAlpha=[],lineAlpha=[],poses=[];
  const pixels=new Uint8ClampedArray(200*210*4);
- for(let y=52;y<162;y++)for(let x=45;x<155;x++)pixels[(y*200+x)*4+3]=255;
+ if(fillPixels)fillPixels(pixels);
+ else for(let y=52;y<162;y++)for(let x=45;x<155;x++)pixels[(y*200+x)*4+3]=255;
  const context=new Proxy({getImageData:()=>({data:pixels}),stroke(){draws++;if(now>0)lineAlpha.push(this.globalAlpha);},drawImage(){if(now>0){glyphAlpha.push(this.globalAlpha);poses.push({y:lastY,matrix:lastMatrix});}},translate(x,y){lastY=y;},transform(...matrix){lastMatrix=matrix;}},{get:(target,key)=>key in target?target[key]:()=>{}});
  class Canvas extends EventTarget{constructor(){super();this.clientWidth=1190;this.clientHeight=1080;this.width=200;this.height=210;}getContext(){return context;}getBoundingClientRect(){return {left:0,top:0};}}
  const canvas=new Canvas(),doc=new EventTarget(),win=new EventTarget(),media=new EventTarget();media.matches=reduced;doc.hidden=false;doc.createElement=()=>new Canvas();
@@ -143,4 +144,24 @@ test('opening draws no visible art at time zero and fades both letters and lines
   assert.ok(f.glyphAlpha.at(-1)>early);
   f.open();assert.equal(f.glyphAlpha.at(-1),1);assert.equal(f.lineAlpha.at(-1),1);
  }finally{f.art.destroy();}
+});
+
+test('clicking inside open strokes (L) or near a thin stroke (I) presses down instead of lifting',()=>{
+ const rect=(pixels,x0,y0,w,h)=>{for(let y=52+y0;y<52+y0+h;y++)for(let x=45+x0;x<45+x0+w;x++)pixels[(y*200+x)*4+3]=255;};
+ // L-shaped glyph: dead center (55,55) is open space, not on the 14px strokes.
+ const openL=renderer({fillPixels:p=>{rect(p,0,0,14,110);rect(p,0,96,110,14);}});
+ try{
+  openL.open();const resting=openL.poses.slice(-9);
+  openL.click(595+(591-587)*.7,450+(594-355.5)*.7);
+  openL.tick(1200*5/9/4);const early=openL.poses.slice(-9);
+  assert.ok(early[6].y>resting[6].y);
+ }finally{openL.art.destroy();}
+ // I-shaped glyph: clicking slightly beside the 14px bar still presses I down.
+ const thinI=renderer({fillPixels:p=>{rect(p,48,0,14,110);}});
+ try{
+  thinI.open();const resting=thinI.poses.slice(-9);
+  thinI.click(595+(721-587)*.7+8,450+(455-355.5)*.7-8);
+  thinI.tick(1200*5/9/4);const early=thinI.poses.slice(-9);
+  assert.ok(early[7].y>resting[7].y);
+ }finally{thinI.art.destroy();}
 });

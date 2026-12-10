@@ -52,7 +52,8 @@ function glyph(char){
  const a=g.getImageData(0,0,200,210).data;
  const dark=document.createElement('canvas');dark.width=200;dark.height=210;
  const d=dark.getContext('2d');d.drawImage(c,0,0);d.globalCompositeOperation='source-in';d.fillStyle='#111';d.fillRect(0,0,200,210);
- const result={image:c,darkImage:dark,...traceContours(a,200,210)};glyphCache.set(char,result);return result;
+ const traced=traceContours(a,200,210);
+ const result={image:c,darkImage:dark,...traced,hull:convexHull(traced.points)};glyphCache.set(char,result);return result;
 }
 // 沿像素边界追踪真正的闭合轮廓。字腔独立闭合，不能用极角排序串接内外边缘。
 function traceContours(alpha,width,height){
@@ -174,22 +175,41 @@ function pathsFor(l,m){
  });l.pathMatrix=m.slice();return l.paths;
 }
 function point(p,m){return {x:p.x*m[0]+p.y*m[2],y:p.x*m[1]+p.y*m[3]};}
+const HIT_PADDING=14;
+function convexHull(points){
+ const sorted=[...points].sort((a,b)=>a.x-b.x||a.y-b.y);
+ if(sorted.length<=2)return sorted;
+ const cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+ const lower=[],upper=[];
+ for(const p of sorted){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+ for(let i=sorted.length-1;i>=0;i--){const p=sorted[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+ lower.pop();upper.pop();
+ return lower.concat(upper);
+}
+function hullDistance(hull,x,y){
+ if(hull.length<3)return Infinity;
+ let inside=true,minD2=Infinity;
+ for(let i=0,n=hull.length;i<n;i++){
+  const a=hull[i],b=hull[(i+1)%n],ex=b.x-a.x,ey=b.y-a.y;
+  if(ex*(y-a.y)-ey*(x-a.x)<0)inside=false;
+  const len2=ex*ex+ey*ey,t=len2?Math.max(0,Math.min(1,((x-a.x)*ex+(y-a.y)*ey)/len2)):0;
+  const dx=x-(a.x+t*ex),dy=y-(a.y+t*ey),d2=dx*dx+dy*dy;
+  if(d2<minD2)minD2=d2;
+ }
+ return inside?0:Math.sqrt(minD2);
+}
 function hitLetter(poses,x,y){
- // Use the last drawn face. Enclosed counters belong to the letter's hit area.
+ // Use each glyph's convex hull with stroke-width tolerance so open letters (T/F/L/I/P/R)
+ // and near-edge clicks press the letter instead of falling through to a canvas wave.
+ let best=-1,bestDist=Infinity;
  for(let i=poses.length-1;i>=0;i--){
   const pose=poses[i],[a,b,c,d]=pose.m,det=a*d-b*c;
   const dx=x-pose.x,dy=y-pose.y;
   const gx=(d*dx-c*dy)/det,gy=(a*dy-b*dx)/det;
-  for(const {begin,count} of pose.l.contours){
-   let inside=false;
-   for(let k=0,j=count-1;k<count;j=k++){
-    const p=pose.l.points[begin+k],q=pose.l.points[begin+j];
-    if((p.y>gy)!==(q.y>gy)&&gx<p.x+(q.x-p.x)*(gy-p.y)/(q.y-p.y))inside=!inside;
-   }
-   if(inside)return pose.l.i;
-  }
+  const dist=hullDistance(pose.l.hull,gx,gy);
+  if(dist<=HIT_PADDING&&dist<bestDist){bestDist=dist;best=pose.l.i;if(dist===0)return best;}
  }
- return -1;
+ return best;
 }
 function clickTarget(x,y){
  const visible=hitLetter(visiblePoses,x,y);
