@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {validate,visibleItems,validURL} from '../model.js';
+import {validate,visibleItems,homeUpdates,validURL} from '../model.js';
 import {migrate,richText,updateText,applyParagraphStyle,normalizeParagraphStyles} from '../enhancements.js';
 import {setupV3,showcased,nextWork,renderBlocks} from '../studio-v3.js';
 import {colorToken,normalizePalette} from '../studio-controls.js';
@@ -52,6 +52,21 @@ test('inline styles preserve both languages and escape text',()=>{const b={text:
 test('appearance and layout survive roundtrip and reject unsafe values',()=>{const d=migrate(structuredClone(source));d.appearance.dark={background:'#123456',image:'./assets/world.svg',fill:'tile'};d.items[0].blocks[1].row=1;assert.doesNotThrow(()=>validate(JSON.parse(JSON.stringify(d))));d.appearance.dark.image='javascript:alert(1)';assert.throws(()=>validate(d));});
 test('editing before a styled selection shifts its offsets',()=>{const b={text:{zh:'你好世界',en:'Hello'},runs:{zh:[{from:2,to:4,style:{color:'#ff0000'}}]}};updateText(b,'zh','你好啊世界');assert.deepEqual([b.runs.zh[0].from,b.runs.zh[0].to],[3,5]);assert.equal(b.text.en,'Hello');});
 test('font-family quotes cannot terminate inline style attributes',()=>{const html=richText({text:{en:'Text'},typography:{size:48,color:'#cc2244'}},'en');assert.match(html,/&quot;AlibabaPuHuiTi&quot;/);assert.match(html,/font-size:var\(--type-display\)/);assert.match(html,/color:#cc2244/);assert.doesNotMatch(html,/font-family:"AlibabaPuHuiTi"/)});
+test('home limit applies to recent slides and updates only',()=>{
+ const d=migrate(structuredClone(source));setupV3(d);
+ d.showcase={mode:'recent',ids:[],seconds:5};
+ d.items=Array.from({length:9},(_,i)=>({...d.items[0],id:'work-'+i,updated:'2025-01-0'+(i+1),status:i===8?'draft':'published'}));
+ assert.deepEqual(homeUpdates(d).map(i=>i.id),[7,6,5,4,3,2].map(n=>'work-'+n));
+ assert.deepEqual(showcased(d),homeUpdates(d));
+ d.showcase.autoLimit=1;
+ assert.doesNotThrow(()=>validate(d));
+ assert.deepEqual(showcased(d),[d.items[7]]);
+ assert.equal(visibleItems(d).length,8);
+ d.showcase.mode='custom';d.showcase.ids=['work-2','work-8','work-0'];
+ assert.deepEqual(showcased(d),[d.items[2],d.items[0]]);
+ assert.deepEqual(homeUpdates(d),[d.items[7]]);
+ for(const limit of [0,-1,1.5,'3']){d.showcase.autoLimit=limit;assert.throws(()=>validate(d),/automatic display limit/);}
+});
 test('containers, custom carousel and next work preserve ordering',()=>{const d=migrate(structuredClone(source));setupV3(d);assert.doesNotThrow(()=>validate(d));d.showcase={mode:'custom',ids:[d.items[2].id,d.items[0].id],seconds:4};assert.equal(showcased(d)[0].id,d.items[2].id);assert.match(nextWork(d,d.items[2],'en'),/between-worlds/);assert.match(renderBlocks(d.items[0],false,'en',0),/layout-grid/);});
 test('table and links validate and escape content',()=>{const d=migrate(structuredClone(source));setupV3(d);const base={span:1,start:1,row:1,container:'row-1',align:'left',text:{zh:'链接',en:'Link'}};d.items[0].blocks.push({...base,type:'link',href:'https://example.com'});d.items[0].blocks.push({...base,type:'table',cells:{zh:[['<script>']],en:[['Cell']]}});assert.doesNotThrow(()=>validate(d));assert.match(renderBlocks(d.items[0],false,'zh',0),/&lt;script&gt;/);d.items[0].blocks.at(-2).href='javascript:alert(1)';assert.throws(()=>validate(d));});
 test('text palette uses adaptive theme variables and migrates legacy colors',()=>{assert.equal(colorToken('#d7452d'),'primary');assert.equal(colorToken('#123456'),'text');const d=migrate(structuredClone(source));d.items[0].blocks[0].typography.color='#123456';normalizePalette(d);assert.equal(d.items[0].blocks[0].typography.color,'text');assert.doesNotThrow(()=>validate(d));assert.match(richText(d.items[0].blocks[0],'zh'),/color:var\(--ink\)/);d.items[0].blocks[0].typography.color='secondary';assert.match(richText(d.items[0].blocks[0],'zh'),/color:var\(--blue\)/);});

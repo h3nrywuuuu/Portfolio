@@ -1,3 +1,4 @@
+import {bindVideoPreviews} from './media.js';
 import {selectedStudioContainer,selectStudioContainer} from './studio-ui.js';
 import {insertionContainer,moveBlockTo} from './layout-model.js';
 import {workspaceChanges,workspaceSnapshot} from './content-source.js';
@@ -183,7 +184,7 @@ function bindBlockMove(canvas,{item,lang,snapshot,render,setSelected}){
 
 export function bindV3(ctx){const {data,item,b,lang,tr,snapshot,render,selected,setSelected}=ctx,$=s=>document.querySelector(s),right=$('.editor-right');setupV3(data);paletteControls(tr,b,lang);
  const status=document.createElement('p');status.className='edit-status';status.role='status';right.prepend(status);const tell=t=>status.textContent=t;
- const refresh=()=>{const old=document.querySelector('.canvas .blocks-v3');if(old){old.outerHTML=renderBlocks(item,true,lang,selected);bindCanvas();}ctx.updateBilingualPreview?.();ctx.afterCanvasRefresh?.();};
+ const refresh=()=>{const old=document.querySelector('.canvas .blocks-v3');if(old){old.outerHTML=renderBlocks(item,true,lang,selected);bindVideoPreviews();bindCanvas();}ctx.updateBilingualPreview?.();ctx.afterCanvasRefresh?.();};
  function bindCanvas(){
   document.querySelectorAll('.canvas [data-block]').forEach(el=>{
    const select=()=>{selectStudioContainer(item,null);setSelected(Number(el.dataset.block));render();};

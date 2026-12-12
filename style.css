@@ -197,3 +197,5 @@ body.detail-page{padding-top:0}.detail-page .site-main>.project-hero{height:100s
 .editor-moving{overflow-anchor:none}
 .editor-move-preview .editor-move-target{outline:2px dashed var(--blue);outline-offset:-1px}
 @media(pointer:coarse){.editor-move-handle{width:44px;height:36px}}
+
+.block video{aspect-ratio:auto 16/9;background:#000}
