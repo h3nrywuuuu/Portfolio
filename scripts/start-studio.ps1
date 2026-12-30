@@ -7,7 +7,8 @@ $portFile = Join-Path $logs 'studio-port.json'
 
 function Test-Studio([int]$Port) {
     try {
-        $status = Invoke-RestMethod "http://127.0.0.1:$Port/api/status" -TimeoutSec 2
+        $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/status" -UseBasicParsing -TimeoutSec 2
+        $status = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
         return $status.app -eq 'H3nRy_Studio' -and $status.root -eq $projectRoot -and $status.serverRevision -eq $serverRevision
     } catch { return $false }
 }
@@ -21,6 +22,12 @@ function Test-PortOccupied([int]$Port) {
 
 try {
     $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+    if (-not $node) {
+        $node = @(
+            (Join-Path $env:ProgramFiles 'nodejs\node.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'nodejs\node.exe')
+        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    }
     if (-not $node) { throw 'Node.js 20+ is required. Install Node.js, then double-click this launcher again.' }
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     $savedPort = 0
@@ -52,7 +59,7 @@ try {
         $detail = if (Test-Path -LiteralPath $errorLog) { Get-Content -LiteralPath $errorLog -Raw } else { 'No server error log.' }
         $failures += "Port ${candidate}: $detail"
         $process.Refresh()
-        if (-not $process.HasExited) { $process | Stop-Process }
+        if (-not $process.HasExited) { $process | Stop-Process -ErrorAction SilentlyContinue }
     }
     $failures | Set-Content -LiteralPath (Join-Path $logs 'studio-launch.log')
     if (-not $readyPort) { throw 'No available studio port (4173-4183). See .performance/studio-launch.log.' }
